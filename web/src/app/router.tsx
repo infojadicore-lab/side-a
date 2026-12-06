@@ -2,6 +2,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { PublicShell } from './layout.js';
 import { HomePage } from './pages/Home.js';
 import { EditionsPage } from './pages/Editions.js';
+import { PastEditionsPage } from './pages/PastEditions.js';
 import { SongPage } from './pages/Song.js';
 import { SubmitPage } from './pages/Submit.js';
 import { MerchPage } from './pages/Merch.js';
@@ -24,6 +25,7 @@ const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'editions', element: <EditionsPage /> },
+      { path: 'editions/past', element: <PastEditionsPage /> },
       { path: 'song', element: <SongPage /> },
       { path: 'submit', element: <SubmitPage /> },
       { path: 'merch', element: <MerchPage /> },

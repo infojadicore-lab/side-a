@@ -135,6 +135,11 @@ function initGis(clientId: string): void {
 // GIS init shared across every SignInButton instance on the page.
 let gisInitPromise: Promise<void> | null = null;
 
+const MISSING_CLIENT_ID_HINT =
+  'Google sign-in is off because no OAuth client ID is set. Add GOOGLE_CLIENT_ID to the repo-root .env (same value the backend uses), restart the dev server, then reload.';
+
+let warnedMissingClientId = false;
+
 function resetGis(): void {
   gisInitPromise = null;
 }
@@ -157,7 +162,15 @@ function ensureGis(clientId: string): Promise<void> {
   return gisInitPromise;
 }
 
-export function SignInButton({ contextLabel = 'sign-in' }: { contextLabel?: string }): React.ReactElement {
+export function SignInButton({
+  contextLabel = 'sign-in',
+  label = 'Continue with Google',
+  variant = 'default',
+}: {
+  contextLabel?: string;
+  label?: string;
+  variant?: 'default' | 'header';
+}): React.ReactElement {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '';
   const signedIn = useSignedIn();
   const [failed, setFailed] = useState(false);
@@ -193,6 +206,13 @@ export function SignInButton({ contextLabel = 'sign-in' }: { contextLabel?: stri
     window.addEventListener(AUTH_EVENT, syncName);
     return () => window.removeEventListener(AUTH_EVENT, syncName);
   }, []);
+
+  // A quiet button is the worst failure mode, so say it out loud in dev.
+  useEffect(() => {
+    if (clientId || !import.meta.env.DEV || warnedMissingClientId) return;
+    warnedMissingClientId = true;
+    console.warn(MISSING_CLIENT_ID_HINT);
+  }, [clientId]);
 
   // Preload GIS so One Tap opens instantly on click.
   useEffect(() => {
@@ -299,8 +319,19 @@ export function SignInButton({ contextLabel = 'sign-in' }: { contextLabel?: stri
   }, []);
 
   if (!clientId) {
+    if (variant === 'header') {
+      // Not a control until it is configured: no dead click.
+      return (
+        <span
+          className="site-signin-text site-signin-off"
+          title={MISSING_CLIENT_ID_HINT}
+        >
+          Sign in
+        </span>
+      );
+    }
     return (
-      <span className="pill pill-with-icon" title={`Set VITE_GOOGLE_CLIENT_ID to enable ${contextLabel}`}>
+      <span className="pill pill-with-icon" title={MISSING_CLIENT_ID_HINT}>
         <GoogleGIcon />
         Sign-in not configured
       </span>
@@ -338,7 +369,7 @@ export function SignInButton({ contextLabel = 'sign-in' }: { contextLabel?: stri
   return (
     <button type="button" className="google-btn" onClick={startSignIn} disabled={busy} aria-busy={busy}>
       {busy ? <Spinner /> : <GoogleGIcon />}
-      {busy ? 'Waiting for Google…' : 'Continue with Google'}
+      {busy ? 'Waiting for Google…' : label}
     </button>
   );
 }

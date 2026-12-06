@@ -4,8 +4,31 @@ import type { BoardEntry, Song } from '../../lib/types.js';
 import { useYouTubePlayer } from '../../lib/youtube.js';
 import { Spinner, useBusyKey } from '../../components/Spinner.js';
 
-function ArchiveRow({ s }: { s: Song }): React.ReactElement {
+function ArchiveRow({ s, onSaved }: { s: Song; onSaved: () => void }): React.ReactElement {
   const yt = useYouTubePlayer(s.youtube_url);
+  const [art, setArt] = useState(s.image_url ?? '');
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const save = (): void => {
+    if (saving) return;
+    setSaving(true);
+    setMsg('');
+    void api<{ song: Song }>(`/api/admin/songs/${s.id}/artwork`, {
+      method: 'PATCH',
+      body: JSON.stringify({ imageUrl: art.trim() || null }),
+    })
+      .then((res) => {
+        if (!res.ok) {
+          setMsg((res.body as { error?: string }).error ?? 'Save failed');
+          return;
+        }
+        setMsg('Saved');
+        onSaved();
+      })
+      .finally(() => setSaving(false));
+  };
+
   return (
     <div className="board-row">
       <div className="board-rank">
@@ -22,6 +45,21 @@ function ArchiveRow({ s }: { s: Song }): React.ReactElement {
         <p className="board-meta">Picked by {s.picked_by}</p>
         <p className="board-note">{s.note}</p>
         {yt.embed}
+        <div className="field" style={{ marginTop: 10 }}>
+          <label htmlFor={`art-${s.id}`}>Artwork URL</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              id={`art-${s.id}`}
+              value={art}
+              onChange={(e) => setArt(e.target.value)}
+              placeholder="https://..."
+            />
+            <button type="button" className="btn small" onClick={save} disabled={saving} aria-busy={saving}>
+              {saving ? <Spinner /> : null} Save
+            </button>
+          </div>
+          {msg ? <p className="hint">{msg}</p> : null}
+        </div>
       </div>
     </div>
   );
@@ -102,7 +140,7 @@ export function BoardManager(): React.ReactElement {
           ) : songs.length === 0 ? (
             <p className="board-empty">No winners yet</p>
           ) : (
-            songs.map((s) => <ArchiveRow key={s.id} s={s} />)
+            songs.map((s) => <ArchiveRow key={s.id} s={s} onSaved={load} />)
           )}
         </div>
       </div>

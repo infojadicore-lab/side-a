@@ -14,6 +14,7 @@ export type MerchRow = {
   size_options: string[] | null;
   monnify_base_url: string | null;
   is_published: boolean;
+  image_url: string | null;
 };
 
 export async function listMerch(opts?: { publishedOnly?: boolean }): Promise<
@@ -22,11 +23,11 @@ export async function listMerch(opts?: { publishedOnly?: boolean }): Promise<
   const rows =
     opts?.publishedOnly === true
       ? await sql<MerchRow[]>`
-          select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+          select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
           from merch_items where is_published = true order by sku asc
         `
       : await sql<MerchRow[]>`
-          select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+          select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
           from merch_items order by sku asc
         `;
   return rows.map((r) => ({ ...r, remaining: r.stock === null ? null : r.stock - r.sold }));
@@ -42,11 +43,12 @@ export async function createMerch(data: {
   note: string;
   size_options?: string[] | null;
   monnify_base_url?: string | null;
+  image_url?: string | null;
 }): Promise<MerchRow & { remaining: number | null }> {
   const rows = await sql<MerchRow[]>`
-    insert into merch_items (sku, name, description, price, stock, status, note, size_options, monnify_base_url, is_published)
-    values (${data.sku}, ${data.name}, ${data.description}, ${data.price}, ${data.stock ?? null}, ${data.status}, ${data.note}, ${data.size_options ? sql.json(data.size_options as never) : null}, ${data.monnify_base_url ?? null}, false)
-    returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+    insert into merch_items (sku, name, description, price, stock, status, note, size_options, monnify_base_url, image_url, is_published)
+    values (${data.sku}, ${data.name}, ${data.description}, ${data.price}, ${data.stock ?? null}, ${data.status}, ${data.note}, ${data.size_options ? sql.json(data.size_options as never) : null}, ${data.monnify_base_url ?? null}, ${data.image_url ?? null}, false)
+    returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
   `;
   const r = rows[0] as MerchRow;
   return { ...r, remaining: r.stock === null ? null : r.stock - r.sold };
@@ -64,10 +66,11 @@ export async function updateMerch(
     note: string | undefined;
     size_options: string[] | null | undefined;
     monnify_base_url: string | null | undefined;
+    image_url: string | null | undefined;
   }>,
 ): Promise<MerchRow & { remaining: number | null }> {
   const existing = await sql<MerchRow[]>`
-    select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+    select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
     from merch_items where id = ${id}
   `;
   if (existing.length === 0) throw new Error('Not found');
@@ -83,8 +86,9 @@ export async function updateMerch(
     await sql`update merch_items set size_options = ${data.size_options ? sql.json(data.size_options as never) : null} where id = ${id}`;
   if (data.monnify_base_url !== undefined)
     await sql`update merch_items set monnify_base_url = ${data.monnify_base_url} where id = ${id}`;
+  if (data.image_url !== undefined) await sql`update merch_items set image_url = ${data.image_url} where id = ${id}`;
   const rows = await sql<MerchRow[]>`
-    select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+    select id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
     from merch_items where id = ${id}
   `;
   const r = rows[0] as MerchRow;
@@ -97,7 +101,7 @@ export async function toggleMerchPublish(
 ): Promise<MerchRow & { remaining: number | null }> {
   const rows = await sql<MerchRow[]>`
     update merch_items set is_published = ${isPublished} where id = ${id}
-    returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+    returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
   `;
   if (rows.length === 0) throw new Error('Not found');
   const r = rows[0] as MerchRow;
@@ -152,7 +156,7 @@ export async function syncMerchSold(
     const rows = await sql<MerchRow[]>`
       update merch_items set sold = least(coalesce(stock, 2147483647), ${sold})
       where sku = ${sku}
-      returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+      returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
     `;
     if (rows.length === 0) throw new Error('SKU not found');
     const r = rows[0] as MerchRow;
@@ -162,7 +166,7 @@ export async function syncMerchSold(
     const rows = await sql<MerchRow[]>`
       update merch_items set sold = least(coalesce(stock, 2147483647), sold + ${delta})
       where sku = ${sku}
-      returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published
+      returning id, sku, name, description, price, stock, sold, status, note, size_options, monnify_base_url, is_published, image_url
     `;
     if (rows.length === 0) throw new Error('SKU not found');
     const r = rows[0] as MerchRow;

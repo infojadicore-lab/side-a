@@ -9,10 +9,11 @@ const TABS = [
   { to: 'board', label: 'Board' },
   { to: 'merch', label: 'Merch' },
   { to: 'updates', label: 'Updates' },
+  { to: 'settings', label: 'Settings' },
   { to: 'webhooks', label: 'Webhooks' },
 ];
 
-const LEGACY_TABS = ['dashboard', 'editions', 'board', 'merch', 'updates', 'webhooks'];
+const LEGACY_TABS = ['dashboard', 'editions', 'board', 'merch', 'updates', 'settings', 'webhooks'];
 
 function LegacyHashRedirect(): null {
   const { hash } = useLocation();

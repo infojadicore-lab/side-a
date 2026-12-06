@@ -14,6 +14,7 @@ interface MerchForm {
   note: string;
   sizes: string;
   monnify: string;
+  image: string;
 }
 
 const EMPTY_FORM: MerchForm = {
@@ -26,6 +27,7 @@ const EMPTY_FORM: MerchForm = {
   note: '',
   sizes: '',
   monnify: '',
+  image: '',
 };
 
 export function MerchManager(): React.ReactElement {
@@ -86,6 +88,7 @@ export function MerchManager(): React.ReactElement {
       note: form.note.trim(),
       size_options: sizes,
       monnify_base_url: form.monnify.trim() || null,
+      image_url: form.image.trim() || null,
     };
     if (!payload.sku || !payload.name || !payload.description || isNaN(price) || !payload.status || !payload.note) {
       setMsg('Fill sku, name, description, price, status, note');
@@ -122,6 +125,7 @@ export function MerchManager(): React.ReactElement {
       note: m.note,
       sizes: m.size_options ? JSON.stringify(m.size_options) : '',
       monnify: m.monnify_base_url || '',
+      image: m.image_url || '',
     });
     setEditId(m.id);
     setMsg('Editing — submit will PATCH');
@@ -348,6 +352,16 @@ export function MerchManager(): React.ReactElement {
               placeholder="https://pay.monnify.com/..."
             />
             <p className="hint">Per-item override; global MONNIFY_PAYMENT_BASE_URL used per-cart</p>
+          </div>
+          <div className="field">
+            <label htmlFor="merch-image">Product image URL (optional)</label>
+            <input
+              id="merch-image"
+              value={form.image}
+              onChange={(e) => set('image', e.target.value)}
+              placeholder="https://..."
+            />
+            <p className="hint">Leave blank to show the Side A card art</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="submit" className="btn primary" disabled={saving} aria-busy={saving}>

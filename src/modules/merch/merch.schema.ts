@@ -28,6 +28,7 @@ export const createMerchSchema = z.object({
   note: z.string().min(1),
   size_options: z.array(z.string()).nullable().optional(),
   monnify_base_url: z.string().url().nullable().optional().or(z.literal('')),
+  image_url: z.string().nullable().optional().or(z.literal('')),
 });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

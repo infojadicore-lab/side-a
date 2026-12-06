@@ -32,6 +32,22 @@ npm run dev --prefix web  # http://localhost:5173 → proxies /api to 3000
 
 `DATABASE_URL` (required), `PORT`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `TIX_AFRICA_EVENT_ID`, `TIX_AFRICA_EVENT_URL`, `MONNIFY_PAYMENT_BASE_URL` (per-cart), `GOOGLE_CLIENT_ID` (board votes gated). See `src/config.ts:4`.
 
+## Google sign-in
+
+Sign-in is off until an OAuth client ID exists. Both sides read the same value.
+
+1. In Google Cloud Console create an OAuth 2.0 Client ID of type **Web application**.
+2. Add authorized JavaScript origins: `http://localhost:5173`, `http://localhost:3000`, and the production domains.
+3. Put the client ID in the root `.env`:
+   ```
+   GOOGLE_CLIENT_ID=1234…apps.googleusercontent.com
+   ```
+4. Restart `npm run dev` in `side-a/` and in `side-a/web/`.
+
+The backend uses it to verify ID tokens. The web app reads it at build/dev time (`web/vite.shared.ts`), so a standalone Vercel build needs `VITE_GOOGLE_CLIENT_ID` set in that project instead (see `web/.env.example`).
+
+Optional: set `ADMIN_EMAILS` to a comma-separated list to limit `/api/admin/*`. Unset in development leaves admin routes open to any signed-in account.
+
 ## Payments & Inventory
 
 - Tickets: “Get tickets” links to `editions.tix_africa_url` (one event per edition). Live `GET /api/editions` shows `spotsLeft`. Manual `POST /api/admin/sync/editions/:id` or `POST /api/webhooks/tix-africa` updates `spots_sold` (capped by capacity).
@@ -43,8 +59,8 @@ npm run dev --prefix web  # http://localhost:5173 → proxies /api to 3000
 - `src/app.ts` — `buildApp()` (Fastify wiring, registers `/api` prefix)
 - `src/config.ts` — zod env
 - `src/db/` — `postgres` singleton + file-based migrations (`00N_*.sql`, `name/kind` on editions, `upvotes/downvotes` on board, `source` on updates)
-- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, spotsLeft, `tixAfricaUrl` per edition), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `home`, `webhooks`, `admin`
-- `web/index.html` + `style.css` + `app.js` — static frontend (Vite proxies `/api`), board votes require `Authorization: Bearer <google_id_token>`
+- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, spotsLeft, `tixAfricaUrl` per edition), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `site` (FAQ + voting close time), `home`, `webhooks`, `admin`
+- `web/src/app` — public React app (Vite proxies `/api`), `web/src/admin` — admin app at `/admin`, `web/style.css` — shared styles. Board votes require `Authorization: Bearer <google_id_token>`.
 
 ## Board & Weekly Reset
 

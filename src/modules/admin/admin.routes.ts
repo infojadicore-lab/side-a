@@ -15,6 +15,8 @@ import {
   listMerch,
 } from '../merch/merch.service.js';
 import { createMerchSchema } from '../merch/merch.schema.js';
+import { getSiteSettings, saveSiteSettings } from '../site/site.service.js';
+import { updateSongArtwork } from '../songs/songs.service.js';
 
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // Every /api/admin/* route requires an allowlisted Google identity.
@@ -59,6 +61,35 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.get('/admin/board', async () => {
     const board = await sql`select id, name, track, why, link, upvotes, downvotes, score, status, created_at from recommendations where status = 'queued' order by score desc, created_at asc limit 12`;
     return { board };
+  });
+
+  // Site settings — FAQ and the board voting close time.
+  const siteSettingsSchema = z.object({
+    voteClosesAt: z.string().nullable().optional(),
+    faq: z
+      .array(z.object({ question: z.string().min(1), answer: z.string().min(1) }))
+      .optional(),
+  });
+
+  app.get('/admin/site', async () => getSiteSettings());
+
+  app.patch('/admin/site', async (request, reply) => {
+    const parsed = siteSettingsSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
+    return saveSiteSettings(parsed.data);
+  });
+
+  // Song artwork, edited from the admin board archive.
+  app.patch('/admin/songs/:id/artwork', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = z.object({ imageUrl: z.string().nullable() }).safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
+    try {
+      const song = await updateSongArtwork(id, parsed.data.imageUrl?.trim() || null);
+      return { song };
+    } catch (e) {
+      return reply.status(404).send({ error: (e as Error).message });
+    }
   });
 
   // Editions CRUD — name/kind/meta; idx auto (hybrid: display sequential, linked by uuid)
@@ -156,6 +187,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         note: d.note,
         size_options: d.size_options ?? null,
         monnify_base_url: d.monnify_base_url ? String(d.monnify_base_url) : null,
+        image_url: d.image_url ? String(d.image_url) : null,
       });
       return reply.status(201).send({ item });
     } catch (e) {
@@ -184,6 +216,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         monnify_base_url: d.monnify_base_url
           ? String(d.monnify_base_url as string)
           : (null as unknown as string | null | undefined),
+        image_url:
+          d.image_url === undefined
+            ? undefined
+            : d.image_url
+              ? String(d.image_url as string)
+              : (null as unknown as string | null | undefined),
       });
       return { item };
     } catch (e) {

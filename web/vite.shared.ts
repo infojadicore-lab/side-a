@@ -1,4 +1,24 @@
+import { loadEnv } from 'vite';
+import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
+
+// The Google button (SignInButton) and the backend verifier must use the same
+// OAuth client ID. Reading it from the repo-root .env means one value drives
+// both sides in local dev. VITE_GOOGLE_CLIENT_ID in web/.env* still wins, which
+// is what the standalone Vercel projects use.
+export function googleClientId(mode: string): string {
+  const webEnv = loadEnv(mode, __dirname, '');
+  const rootEnv = loadEnv(mode, resolve(__dirname, '..'), '');
+  return (
+    webEnv.VITE_GOOGLE_CLIENT_ID || webEnv.GOOGLE_CLIENT_ID || rootEnv.GOOGLE_CLIENT_ID || ''
+  ).trim();
+}
+
+// Vite only exposes VITE_-prefixed vars to the browser, so the resolved ID is
+// injected explicitly. Works in dev and in builds.
+export function googleClientIdDefine(mode: string): Record<string, string> {
+  return { 'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(googleClientId(mode)) };
+}
 
 // Shared dev-only fallback for BrowserRouter deep links (Vite MPA disables the
 // default SPA fallback). Used by all three vite configs; mirrors the backend

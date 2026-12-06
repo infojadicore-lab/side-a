@@ -11,6 +11,7 @@ import { songRoutes } from './modules/songs/songs.routes.js';
 import { recommendationRoutes } from './modules/recommendations/recommendations.routes.js';
 import { updateRoutes } from './modules/updates/updates.routes.js';
 import { homeRoutes } from './modules/home/home.routes.js';
+import { siteRoutes } from './modules/site/site.routes.js';
 import { webhookRoutes } from './modules/webhooks/webhooks.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
 import { boardRoutes } from './modules/recommendations/board.routes.js';
@@ -46,6 +47,7 @@ export function buildApp() {
   void app.register(recommendationRoutes, { prefix: '/api' });
   void app.register(updateRoutes, { prefix: '/api' });
   void app.register(homeRoutes, { prefix: '/api' });
+  void app.register(siteRoutes, { prefix: '/api' });
   void app.register(webhookRoutes, { prefix: '/api' });
   void app.register(adminRoutes, { prefix: '/api' });
   void app.register(boardRoutes, { prefix: '/api' });

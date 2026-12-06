@@ -3,7 +3,7 @@ import { sql } from '../../db/index.js';
 export type EditionRow = {
   id: string;
   idx: number;
-  album: string;
+  album?: string;
   artist: string;
   date: string;
   venue: string;
@@ -39,13 +39,13 @@ export async function listEditions(opts: { kind?: string | undefined; status?: s
 
   if (kind && status) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind} and status = ${status}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} and status = ${status} order by idx asc limit ${limit} offset ${offset}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} and status = ${status} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else if (kind) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind}`;
     rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} order by idx asc limit ${limit} offset ${offset}`;
   } else if (status) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where status = ${status}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where status = ${status} order by idx asc limit ${limit} offset ${offset}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where status = ${status} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions`;
     rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions order by idx asc limit ${limit} offset ${offset}`;

@@ -6,6 +6,7 @@ import { BoardManager } from './pages/Board.js';
 import { MerchManager } from './pages/Merch.js';
 import { UpdatesManager } from './pages/Updates.js';
 import { WebhooksTester } from './pages/Webhooks.js';
+import { SettingsManager } from './pages/Settings.js';
 
 function AdminNotFound(): React.ReactElement {
   return (
@@ -37,6 +38,7 @@ const router = createBrowserRouter(
         { path: 'board', element: <BoardManager /> },
         { path: 'merch', element: <MerchManager /> },
         { path: 'updates', element: <UpdatesManager /> },
+        { path: 'settings', element: <SettingsManager /> },
         { path: 'webhooks', element: <WebhooksTester /> },
         { path: '*', element: <AdminNotFound /> },
       ],

@@ -18,6 +18,11 @@ interface EditionForm {
   capacity: string;
   tixUrl: string;
   tixId: string;
+  address: string;
+  landmark: string;
+  directionsUrl: string;
+  mapUrl: string;
+  photos: string;
   meta: string;
 }
 
@@ -33,12 +38,30 @@ const EMPTY_FORM: EditionForm = {
   capacity: '',
   tixUrl: '',
   tixId: '',
+  address: '',
+  landmark: '',
+  directionsUrl: '',
+  mapUrl: '',
+  photos: '',
   meta: '',
 };
 
+function metaString(meta: Record<string, unknown> | null, key: string): string {
+  const value = meta?.[key];
+  return typeof value === 'string' ? value : '';
+}
+
+function metaList(meta: Record<string, unknown> | null, key: string): string {
+  const value = meta?.[key];
+  if (!Array.isArray(value)) return '';
+  return value.filter((row): row is string => typeof row === 'string').join('\n');
+}
+
 function toLocalInput(iso: string): string {
   try {
-    return new Date(iso).toISOString().slice(0, 16);
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   } catch {
     return '';
   }
@@ -88,6 +111,23 @@ export function EditionsManager(): React.ReactElement {
         return;
       }
     }
+    meta = meta ?? {};
+    const setOrDelete = (key: string, value: string): void => {
+      const trimmed = value.trim();
+      if (trimmed) meta![key] = trimmed;
+      else delete meta![key];
+    };
+    setOrDelete('address', form.address);
+    setOrDelete('landmark', form.landmark);
+    setOrDelete('directionsUrl', form.directionsUrl);
+    setOrDelete('mapUrl', form.mapUrl);
+    const photos = form.photos
+      .split('\n')
+      .map((row) => row.trim())
+      .filter(Boolean);
+    if (photos.length > 0) meta.photos = photos;
+    else delete meta.photos;
+    if (Object.keys(meta).length === 0) meta = null;
     const cap = parseInt(form.capacity, 10);
     const payload = {
       name: form.name.trim(),
@@ -146,7 +186,7 @@ export function EditionsManager(): React.ReactElement {
       kind: ed.kind || 'physical',
       name: ed.name || '',
       status: ed.status,
-      album: ed.album,
+      album: ed.album || '',
       artist: ed.artist,
       date: ed.date ? toLocalInput(ed.date) : '',
       venue: ed.venue,
@@ -154,7 +194,20 @@ export function EditionsManager(): React.ReactElement {
       capacity: String(ed.capacity),
       tixUrl: ed.tix_africa_url || '',
       tixId: ed.tix_africa_event_id || '',
-      meta: ed.meta ? JSON.stringify(ed.meta) : '',
+      address: metaString(ed.meta, 'address'),
+      landmark: metaString(ed.meta, 'landmark'),
+      directionsUrl: metaString(ed.meta, 'directionsUrl'),
+      mapUrl: metaString(ed.meta, 'mapUrl'),
+      photos: metaList(ed.meta, 'photos'),
+      meta: ed.meta
+        ? JSON.stringify(
+            Object.fromEntries(
+              Object.entries(ed.meta).filter(
+                ([key]) => !['address', 'landmark', 'directionsUrl', 'mapUrl', 'photos'].includes(key),
+              ),
+            ),
+          )
+        : '',
     });
     setEditId(ed.id);
     setMsg('Editing — submit will PATCH this edition (idx auto, not editable)');
@@ -284,8 +337,59 @@ export function EditionsManager(): React.ReactElement {
               />
             </div>
           </div>
+          <p className="panel-label" style={{ marginTop: 16 }}>
+            Venue details and photos (optional, shown on the editions page)
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="field">
+              <label htmlFor="ed-address">Street address</label>
+              <input
+                id="ed-address"
+                value={form.address}
+                onChange={(e) => set('address', e.target.value)}
+                placeholder="9 Otunba Adedoyin Ogungbe Crescent, Lekki Phase 1, Lagos"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="ed-landmark">Landmark</label>
+              <input
+                id="ed-landmark"
+                value={form.landmark}
+                onChange={(e) => set('landmark', e.target.value)}
+                placeholder="Off Admiralty Way"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="ed-directions">Directions URL</label>
+              <input
+                id="ed-directions"
+                value={form.directionsUrl}
+                onChange={(e) => set('directionsUrl', e.target.value)}
+                placeholder="https://maps.google.com/?q=..."
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="ed-map">Map image URL</label>
+              <input
+                id="ed-map"
+                value={form.mapUrl}
+                onChange={(e) => set('mapUrl', e.target.value)}
+                placeholder="https://..."
+              />
+            </div>
+          </div>
           <div className="field">
-            <label htmlFor="ed-meta">Meta JSON (virtual streamUrl / mapUrl)</label>
+            <label htmlFor="ed-photos">Room photo URLs (one per line)</label>
+            <textarea
+              id="ed-photos"
+              value={form.photos}
+              onChange={(e) => set('photos', e.target.value)}
+              placeholder={'https://...\nhttps://...\nhttps://...'}
+            />
+            <p className="hint">The newest past edition feeds the room photos on Home and Editions.</p>
+          </div>
+          <div className="field">
+            <label htmlFor="ed-meta">Other meta JSON (virtual streamUrl, etc.)</label>
             <textarea
               id="ed-meta"
               value={form.meta}

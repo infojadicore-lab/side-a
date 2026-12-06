@@ -3,7 +3,7 @@
 export interface Edition {
   id: string;
   idx: number;
-  album: string;
+  album?: string;
   artist: string;
   date: string;
   venue: string;
@@ -50,6 +50,7 @@ export interface Song {
   reaction_needed: number;
   reaction_skip: number;
   youtube_url: string | null;
+  image_url: string | null;
   comments: SongComment[];
   // Home / now-spinning shape may carry link instead of youtube_url
   link?: string | null;
@@ -81,6 +82,7 @@ export interface MerchItem {
   size_options: string[] | null;
   monnify_base_url: string | null;
   is_published: boolean;
+  image_url: string | null;
 }
 
 export interface MerchOrder {
@@ -112,6 +114,7 @@ export interface HomeData {
     note: string;
     youtube_url?: string | null;
     link?: string | null;
+    image_url?: string | null;
   } | null;
   nextEdition: Edition | null;
   latestUpdate: { id: string; date: string; title: string; description: string } | null;
@@ -121,4 +124,14 @@ export interface CartLine {
   sku: string;
   qty: number;
   size?: string;
+}
+
+export interface FaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface SiteSettings {
+  voteClosesAt: string | null;
+  faq: FaqItem[];
 }
