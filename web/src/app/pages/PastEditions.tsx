@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { get } from '../../lib/api.js';
 import type { Edition, EditionsPage } from '../../lib/types.js';
-import { metaPhotos } from '../../lib/content.js';
+import { metaPhotos, photoSrc } from '../../lib/content.js';
 
 const LIMIT = 5;
 
@@ -98,7 +98,7 @@ export function PastEditionsPage(): React.ReactElement {
   const selected = tabs.find((e) => e.id === selectedId) ?? pastEditions[0];
   if (!selected) return <></>;
   const isUpcoming = selected.status !== 'past';
-  const photos = isUpcoming ? [] : metaPhotos(selected.meta);
+  const photos = isUpcoming ? [] : metaPhotos(selected.meta).map(photoSrc);
   const totalPages = past.totalPages;
   const total = past.total;
 

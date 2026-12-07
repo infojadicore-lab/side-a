@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { get } from '../../lib/api.js';
 import type { Edition, EditionsPage, SiteSettings } from '../../lib/types.js';
 import { naira } from '../../lib/format.js';
-import { metaPhotos, metaText } from '../../lib/content.js';
+import { metaPhotos, metaText, photoSrc } from '../../lib/content.js';
 import { revealDelay } from '../reveal.js';
 
 const HERO_VIDEO = '/design/hero.mp4';
@@ -247,7 +247,7 @@ export function EditionsPage(): React.ReactElement {
       .then((d) => {
         if (cancelled) return;
         const last = d.editions[0];
-        setRoomPhotos(metaPhotos(last?.meta));
+        setRoomPhotos(metaPhotos(last?.meta).map(photoSrc));
         setRoomEdition(last?.idx ?? null);
       })
       .catch(() => {

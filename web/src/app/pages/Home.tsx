@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { get } from '../../lib/api.js';
 import type { EditionsPage, HomeData, Song, UpdateItem } from '../../lib/types.js';
 import { naira } from '../../lib/format.js';
-import { metaPhotos } from '../../lib/content.js';
+import { metaPhotos, photoSrc } from '../../lib/content.js';
 import { useYouTubePlayer } from '../../lib/youtube.js';
 import { revealDelay } from '../reveal.js';
 
@@ -121,7 +121,7 @@ export function HomePage(): React.ReactElement {
     // Room photos live on the newest past edition's meta.
     void get<EditionsPage>('/api/editions?status=past&page=1&limit=1')
       .then((d) => {
-        if (!cancelled) setRoomPhotos(metaPhotos(d.editions[0]?.meta));
+        if (!cancelled) setRoomPhotos(metaPhotos(d.editions[0]?.meta).map(photoSrc));
       })
       .catch(() => {
         if (!cancelled) setRoomPhotos([]);

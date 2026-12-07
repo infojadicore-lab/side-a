@@ -35,7 +35,7 @@ export async function getHome(): Promise<{
     `,
     sql<{ id: string; idx: number; album: string; artist: string; date: string; venue: string; price: number; capacity: number; spots_sold: number; tix_africa_url: string | null; name: string; kind: string; meta: Record<string, unknown> | null }[]>`
       select id, idx, album, artist, date, venue, price, capacity, spots_sold, tix_africa_url, name, kind, meta
-      from editions where status = 'upcoming' order by date asc limit 1
+      from editions where status = 'upcoming' and date > now() order by date asc limit 1
     `,
     sql<{ id: string; date: string; title: string; description: string }[]>`select id, date, title, description from updates order by date desc limit 1`,
   ]);

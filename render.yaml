@@ -8,8 +8,8 @@ services:
     name: side-a
     runtime: node
     plan: free
-    buildCommand: npm install --include=dev && npm run build && npm --prefix web install --include=dev && npm --prefix web run build
-    preDeployCommand: npm run migrate
+    buildCommand: yarn install --frozen-lockfile && yarn build && npm --prefix web install --include=dev && npm --prefix web run build
+    preDeployCommand: yarn migrate
     startCommand: node dist/server.js
     healthCheckPath: /health
     envVars:
@@ -32,6 +32,16 @@ services:
       - key: MONNIFY_PAYMENT_BASE_URL
         sync: false
       - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_API_ENDPOINT_URL
         sync: false
       - key: ADMIN_EMAILS
         sync: false

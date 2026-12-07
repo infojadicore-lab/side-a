@@ -34,18 +34,23 @@ export async function listEditions(opts: { kind?: string | undefined; status?: s
   const limit = opts.limit;
   const offset = (opts.page - 1) * limit;
 
+  // Upcoming means still in the future. An edition keeps status 'upcoming'
+  // until someone marks it past, so the date has to do the real work here:
+  // once its date passes it drops off the public list even if unmarked.
+  const upcomingGate = status === 'upcoming' ? sql`and date > now()` : sql`and true`;
+
   let totalRows: { count: string | number }[];
   let rows: EditionRow[];
 
   if (kind && status) {
-    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind} and status = ${status}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} and status = ${status} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
+    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind} and status = ${status} ${upcomingGate}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} and status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else if (kind) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind}`;
     rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} order by idx asc limit ${limit} offset ${offset}`;
   } else if (status) {
-    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where status = ${status}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where status = ${status} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
+    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where status = ${status} ${upcomingGate}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions`;
     rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions order by idx asc limit ${limit} offset ${offset}`;

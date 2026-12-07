@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { api } from '../../lib/api.js';
+import { api, authHeaders } from '../../lib/api.js';
 import type { Edition, EditionsPage } from '../../lib/types.js';
+import { photoSrc } from '../../lib/content.js';
 import { Spinner, useBusyKey } from '../../components/Spinner.js';
 
 const LIMIT = 5;
@@ -78,6 +79,8 @@ export function EditionsManager(): React.ReactElement {
   const [msg, setMsg] = useState('');
   const [syncVals, setSyncVals] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [photoUrl, setPhotoUrl] = useState('');
   const [busyKey, runBusy] = useBusyKey();
 
   const load = useCallback((p: number) => {
@@ -212,6 +215,102 @@ export function EditionsManager(): React.ReactElement {
     setEditId(ed.id);
     setMsg('Editing — submit will PATCH this edition (idx auto, not editable)');
   };
+
+  // Photos are managed separately from the form save: upload and remove hit the
+  // API straight away, then the form keeps the returned list so a later PATCH
+  // writes the same values instead of wiping them.
+  const applyPhotos = (photos: string[]): void => {
+    setForm((f) => ({ ...f, photos: photos.join('\n') }));
+    setEditions((rows) =>
+      rows.map((row) => (row.id === editId ? { ...row, meta: { ...(row.meta ?? {}), photos } } : row)),
+    );
+  };
+
+  const photoUpload = (files: FileList | null): void => {
+    if (!editId || !files || files.length === 0 || uploading) return;
+    const body = new FormData();
+    Array.from(files).forEach((file) => body.append('photos', file));
+    setUploading(true);
+    setMsg('');
+    void fetch(`/api/admin/editions/${editId}/photos`, { method: 'POST', headers: authHeaders(), body })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          photos?: string[];
+          added?: string[];
+          message?: string;
+          error?: string;
+        };
+        if (!res.ok) {
+          setMsg(data.message ?? data.error ?? 'Upload failed');
+          return;
+        }
+        applyPhotos(data.photos ?? []);
+        const count = data.added?.length ?? 0;
+        setMsg(`${count} photo${count === 1 ? '' : 's'} uploaded`);
+      })
+      .catch(() => setMsg('Upload failed'))
+      .finally(() => setUploading(false));
+  };
+
+  const removePhoto = (photo: string): void => {
+    if (!editId || uploading) return;
+    setUploading(true);
+    setMsg('');
+    void fetch(`/api/admin/editions/${editId}/photos`, {
+      method: 'DELETE',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ photo }),
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          photos?: string[];
+          message?: string;
+          error?: string;
+        };
+        if (!res.ok) {
+          setMsg(data.message ?? data.error ?? 'Could not remove photo');
+          return;
+        }
+        applyPhotos(data.photos ?? []);
+        setMsg('Photo removed');
+      })
+      .catch(() => setMsg('Could not remove photo'))
+      .finally(() => setUploading(false));
+  };
+
+  const addPhotoUrl = (): void => {
+    if (!editId || uploading) return;
+    const url = photoUrl.trim();
+    if (!url) return;
+    setUploading(true);
+    setMsg('');
+    void fetch(`/api/admin/editions/${editId}/photos/link`, {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as {
+          photos?: string[];
+          message?: string;
+          error?: string;
+        };
+        if (!res.ok) {
+          setMsg(data.message ?? data.error ?? 'Could not add that URL');
+          return;
+        }
+        applyPhotos(data.photos ?? []);
+        setPhotoUrl('');
+        setMsg('Photo added');
+      })
+      .catch(() => setMsg('Could not add that URL'))
+      .finally(() => setUploading(false));
+  };
+
+  const photoList = form.photos
+    .split('\n')
+    .map((row) => row.trim())
+    .filter(Boolean);
 
   const now = Date.now();
   const upcomingList = editions
@@ -379,14 +478,64 @@ export function EditionsManager(): React.ReactElement {
             </div>
           </div>
           <div className="field">
-            <label htmlFor="ed-photos">Room photo URLs (one per line)</label>
-            <textarea
-              id="ed-photos"
-              value={form.photos}
-              onChange={(e) => set('photos', e.target.value)}
-              placeholder={'https://...\nhttps://...\nhttps://...'}
-            />
-            <p className="hint">The newest past edition feeds the room photos on Home and Editions.</p>
+            <label>Room photos</label>
+            {editId ? (
+              <>
+                {photoList.length > 0 ? (
+                  <div className="photo-grid">
+                    {photoList.map((photo) => (
+                      <div className="photo-thumb" key={photo}>
+                        <img src={photoSrc(photo)} alt="" loading="lazy" />
+                        <button
+                          type="button"
+                          className="photo-remove"
+                          aria-label="Remove photo"
+                          title="Remove photo"
+                          disabled={uploading}
+                          onClick={() => removePhoto(photo)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="hint">No photos yet.</p>
+                )}
+                <div className="photo-actions">
+                  <label className="btn small">
+                    {uploading ? <Spinner /> : null} {uploading ? 'Working…' : 'Upload photos'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                      multiple
+                      hidden
+                      disabled={uploading}
+                      onChange={(e) => {
+                        photoUpload(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <input
+                    value={photoUrl}
+                    onChange={(e) => setPhotoUrl(e.target.value)}
+                    placeholder="Or paste an image URL"
+                  />
+                  <button
+                    type="button"
+                    className="btn small"
+                    onClick={addPhotoUrl}
+                    disabled={uploading || !photoUrl.trim()}
+                  >
+                    Add URL
+                  </button>
+                </div>
+                <p className="hint">Uploads save straight away. The newest past edition feeds the room photos on Home and Editions.</p>
+              </>
+            ) : (
+              <p className="hint">Save the edition first, then add photos here.</p>
+            )}
           </div>
           <div className="field">
             <label htmlFor="ed-meta">Other meta JSON (virtual streamUrl, etc.)</label>

@@ -7,30 +7,40 @@ Payments external: Tix Africa (tickets, per-edition) + Monnify payment link (mer
 
 ```sh
 # backend
-npm install
-cp .env.example .env   # set DATABASE_URL + optional TIX_AFRICA/MONNIFY
-npm run migrate
-npm run dev            # http://localhost:3000
+yarn install
+cp .env.example .env   # set DATABASE_URL + optional TIX_AFRICA/MONNIFY/R2
+yarn migrate
+yarn dev               # http://localhost:3000
 
 # frontend (separate terminal)
 npm install --prefix web
 npm run dev --prefix web  # http://localhost:5173 → proxies /api to 3000
 ```
 
+Backend uses yarn (committed `yarn.lock`). `web/` is a separate package and still uses npm.
+
 ## Scripts
 
 | Script | Where | What it does |
 |---|---:|---|
-| `npm run dev` | `side-a/` | `tsx watch src/server.ts` |
-| `npm run migrate` | `side-a/` | runs `src/db/sql/*.sql` in order |
-| `npm run typecheck` | `side-a/` | `tsc --noEmit` |
-| `npm run build` | `side-a/` | `tsc` → `dist/` |
+| `yarn dev` | `side-a/` | `tsx watch src/server.ts` |
+| `yarn migrate` | `side-a/` | runs `src/db/sql/*.sql` in order |
+| `yarn typecheck` | `side-a/` | `tsc --noEmit` |
+| `yarn build` | `side-a/` | `tsc` → `dist/` |
 | `npm run dev` | `side-a/web/` | `vite --port 5173` |
 | `npm run build` | `side-a/web/` | `vite build` → `web/dist/` |
 
 ## Env
 
-`DATABASE_URL` (required), `PORT`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `TIX_AFRICA_EVENT_ID`, `TIX_AFRICA_EVENT_URL`, `MONNIFY_PAYMENT_BASE_URL` (per-cart), `GOOGLE_CLIENT_ID` (board votes gated). See `src/config.ts:4`.
+`DATABASE_URL` (required), `PORT`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `TIX_AFRICA_EVENT_ID`, `TIX_AFRICA_EVENT_URL`, `MONNIFY_PAYMENT_BASE_URL` (per-cart), `GOOGLE_CLIENT_ID` (board votes gated), `R2_*` (edition photo uploads, optional). See `src/config.ts:4`.
+
+## Edition photos
+
+Admins upload room photos on the Editions page. Files go to a private Cloudflare R2 bucket and the object key is appended to `editions.meta.photos`. The public site resolves keys to `/api/media/<key>`, which streams the object back with a one-year immutable cache; full URLs already in `meta.photos` are left untouched. Removing a photo deletes the R2 object. Uploads are limited to 10 MB per file, 10 files per batch and 24 photos per edition.
+
+R2 vars: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, and optionally `R2_API_ENDPOINT_URL`. Without them the rest of the site works and uploads return 503.
+
+Create the credentials in R2 → **Manage R2 API Tokens** → *Object Read & Write*. The access key ID is 32 characters and the secret key is 64; do not paste the same value in both.
 
 ## Google sign-in
 
@@ -59,7 +69,7 @@ Optional: set `ADMIN_EMAILS` to a comma-separated list to limit `/api/admin/*`. 
 - `src/app.ts` — `buildApp()` (Fastify wiring, registers `/api` prefix)
 - `src/config.ts` — zod env
 - `src/db/` — `postgres` singleton + file-based migrations (`00N_*.sql`, `name/kind` on editions, `upvotes/downvotes` on board, `source` on updates)
-- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, spotsLeft, `tixAfricaUrl` per edition), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `site` (FAQ + voting close time), `home`, `webhooks`, `admin`
+- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, spotsLeft, `tixAfricaUrl` per edition), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `site` (FAQ + voting close time), `media` (streams uploaded photos from R2), `home`, `webhooks`, `admin`
 - `web/src/app` — public React app (Vite proxies `/api`), `web/src/admin` — admin app at `/admin`, `web/style.css` — shared styles. Board votes require `Authorization: Bearer <google_id_token>`.
 
 ## Board & Weekly Reset

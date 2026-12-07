@@ -17,6 +17,37 @@ import {
 import { createMerchSchema } from '../merch/merch.schema.js';
 import { getSiteSettings, saveSiteSettings } from '../site/site.service.js';
 import { updateSongArtwork } from '../songs/songs.service.js';
+import {
+  editionPhotoKey,
+  imageExtension,
+  isStorageKey,
+  r2Storage,
+  storageConfigured,
+} from '../../integrations/storage/r2.storage.js';
+
+const MAX_PHOTOS_PER_EDITION = 24;
+
+class PhotoError extends Error {
+  constructor(
+    readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function photosFromMeta(meta: unknown): string[] {
+  const value = (meta as { photos?: unknown } | null)?.photos;
+  if (!Array.isArray(value)) return [];
+  return value.filter((row): row is string => typeof row === 'string' && row.trim().length > 0);
+}
+
+function withPhotos(meta: Record<string, unknown>, photos: string[]): Record<string, unknown> {
+  const next = { ...meta };
+  if (photos.length > 0) next.photos = photos;
+  else delete next.photos;
+  return next;
+}
 
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // Every /api/admin/* route requires an allowlisted Google identity.
@@ -158,6 +189,126 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     void fields; void values;
     const rows = await sql`select id, idx, name, kind, album, artist, date, venue, price, capacity, spots_sold, status, tix_africa_url, tix_africa_event_id, meta from editions where id = ${id}`;
     return { edition: rows[0] };
+  });
+
+  // Edition photos. Files land in R2 and only the object key is stored in
+  // editions.meta.photos; the public site reads them back via /api/media/*.
+  app.post('/admin/editions/:id/photos', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!storageConfigured()) {
+      return reply.status(503).send({
+        error: 'StorageNotConfigured',
+        message: 'Set R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET and R2_ACCOUNT_ID (or R2_API_ENDPOINT_URL) to upload photos.',
+      });
+    }
+    if (!request.isMultipart()) {
+      return reply.status(400).send({ error: 'ValidationError', message: 'Send multipart/form-data with image files.' });
+    }
+    const rows = await sql<{ meta: Record<string, unknown> | null }[]>`select meta from editions where id = ${id}`;
+    if (rows.length === 0) return reply.status(404).send({ error: 'NotFound' });
+
+    const meta = { ...((rows[0] as { meta: Record<string, unknown> | null }).meta ?? {}) };
+    const existing = photosFromMeta(meta);
+    const added: string[] = [];
+    try {
+      for await (const part of request.parts()) {
+        if (part.type !== 'file') continue;
+        if (!imageExtension(part.mimetype)) {
+          throw new PhotoError(400, `Unsupported image type: ${part.mimetype}. Use JPEG, PNG, WebP, AVIF or GIF.`);
+        }
+        const buffer = await part.toBuffer();
+        if (buffer.byteLength === 0) throw new PhotoError(400, 'One of the files is empty.');
+        const key = editionPhotoKey(id, part.mimetype);
+        try {
+          await r2Storage.put(key, buffer, part.mimetype);
+        } catch (error) {
+          request.log.error({ err: error }, 'r2 upload failed');
+          throw new PhotoError(502, 'Could not save the photo. Check the R2 settings.');
+        }
+        added.push(key);
+      }
+    } catch (error) {
+      // A rejected batch must not leave orphan objects behind.
+      await Promise.all(added.map((key) => r2Storage.remove(key).catch(() => undefined)));
+      const code = (error as { code?: string }).code ?? '';
+      if (code === 'FST_REQ_FILE_TOO_LARGE' || (error as Error).name === 'RequestFileTooLargeError') {
+        return reply.status(413).send({ error: 'FileTooLarge', message: 'Each photo must be 10 MB or smaller.' });
+      }
+      if (code === 'FST_FILES_LIMIT') {
+        return reply
+          .status(400)
+          .send({ error: 'ValidationError', message: 'Upload 10 photos at a time or fewer.' });
+      }
+      if (error instanceof PhotoError) {
+        return reply.status(error.statusCode).send({
+          error: error.statusCode === 502 ? 'StorageError' : 'ValidationError',
+          message: error.message,
+        });
+      }
+      throw error;
+    }
+
+    if (added.length === 0) {
+      return reply.status(400).send({ error: 'ValidationError', message: 'No image files found.' });
+    }
+    if (existing.length + added.length > MAX_PHOTOS_PER_EDITION) {
+      await Promise.all(added.map((key) => r2Storage.remove(key).catch(() => undefined)));
+      return reply.status(400).send({
+        error: 'ValidationError',
+        message: `An edition can hold ${MAX_PHOTOS_PER_EDITION} photos. Remove one before adding more.`,
+      });
+    }
+
+    const photos = [...existing, ...added];
+    await sql`update editions set meta = ${sql.json(withPhotos(meta, photos) as never)} where id = ${id}`;
+    return { photos, added };
+  });
+
+  app.delete('/admin/editions/:id/photos', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { photo?: unknown };
+    const photo = typeof body.photo === 'string' ? body.photo.trim() : '';
+    if (!photo) return reply.status(400).send({ error: 'ValidationError', message: 'photo is required' });
+
+    const rows = await sql<{ meta: Record<string, unknown> | null }[]>`select meta from editions where id = ${id}`;
+    if (rows.length === 0) return reply.status(404).send({ error: 'NotFound' });
+    const meta = { ...((rows[0] as { meta: Record<string, unknown> | null }).meta ?? {}) };
+    const photos = photosFromMeta(meta).filter((row) => row !== photo);
+    await sql`update editions set meta = ${sql.json(withPhotos(meta, photos) as never)} where id = ${id}`;
+
+    // Only object keys are ours to delete; external or legacy URLs stay put.
+    if (isStorageKey(photo) && storageConfigured()) {
+      try {
+        await r2Storage.remove(photo);
+      } catch (error) {
+        request.log.error({ err: error, photo }, 'photo delete from storage failed');
+      }
+    }
+    return { photos };
+  });
+
+  // Keeps the existing "paste an image URL" path alongside uploads.
+  app.post('/admin/editions/:id/photos/link', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { url?: unknown };
+    const url = typeof body.url === 'string' ? body.url.trim() : '';
+    if (!/^https?:\/\/\S+$/i.test(url)) {
+      return reply.status(400).send({ error: 'ValidationError', message: 'Use a full http or https image URL.' });
+    }
+    const rows = await sql<{ meta: Record<string, unknown> | null }[]>`select meta from editions where id = ${id}`;
+    if (rows.length === 0) return reply.status(404).send({ error: 'NotFound' });
+    const meta = { ...((rows[0] as { meta: Record<string, unknown> | null }).meta ?? {}) };
+    const existing = photosFromMeta(meta);
+    if (existing.includes(url)) return { photos: existing };
+    if (existing.length >= MAX_PHOTOS_PER_EDITION) {
+      return reply.status(400).send({
+        error: 'ValidationError',
+        message: `An edition can hold ${MAX_PHOTOS_PER_EDITION} photos. Remove one before adding more.`,
+      });
+    }
+    const photos = [...existing, url];
+    await sql`update editions set meta = ${sql.json(withPhotos(meta, photos) as never)} where id = ${id}`;
+    return { photos };
   });
 
   // Merch orders list (admin)
