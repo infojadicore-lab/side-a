@@ -3,19 +3,19 @@
 export interface Edition {
   id: string;
   idx: number;
-  album?: string;
-  artist: string;
-  date: string;
-  venue: string;
-  price: number;
-  capacity: number;
+  album: string | null;
+  artist: string | null;
+  date: string | null;
+  venue: string | null;
+  price: number | null;
+  capacity: number | null;
   spots_sold: number;
-  spotsLeft: number;
+  spotsLeft: number | null;
   status: string;
   attendance: number | null;
   tix_africa_url: string | null;
   tix_africa_event_id: string | null;
-  name: string;
+  name: string | null;
   kind: string;
   meta: Record<string, unknown> | null;
 }

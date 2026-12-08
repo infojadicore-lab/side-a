@@ -5,14 +5,11 @@ import { naira } from '../../lib/format.js';
 import { useCart } from '../cart.js';
 import { revealDelay } from '../reveal.js';
 
-function longDate(s: string): string {
-  try {
-    return new Date(s)
-      .toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
-      .replace(',', '');
-  } catch {
-    return s;
-  }
+function longDate(s: string | null): string {
+  if (!s) return 'Date to be announced';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
 }
 
 function stockLine(m: MerchItem): { text: string; tone: 'ok' | 'low' | 'out' } {
@@ -140,6 +137,15 @@ export function MerchPage(): React.ReactElement {
   }, []);
 
   const list = items ?? [];
+  const pickupWhere = nextEdition
+    ? [
+        nextEdition.name || nextEdition.album,
+        nextEdition.date ? longDate(nextEdition.date) : null,
+        nextEdition.venue,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : '';
 
   return (
     <>
@@ -186,7 +192,7 @@ export function MerchPage(): React.ReactElement {
               <h3>Pick up at the edition</h3>
               <p>
                 {nextEdition
-                  ? `Collect your order at the merch table at ${nextEdition.name || nextEdition.album}, ${longDate(nextEdition.date)}, ${nextEdition.venue}. Bring your order number.`
+                  ? `Collect your order at the merch table at ${pickupWhere || 'the next edition'}. Bring your order number.`
                   : 'Collect your order at the merch table at the next edition. Bring your order number.'}
               </p>
             </div>

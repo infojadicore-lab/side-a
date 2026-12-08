@@ -6,22 +6,20 @@ import { metaPhotos, photoSrc } from '../../lib/content.js';
 
 const LIMIT = 5;
 
-function longDate(s: string): string {
-  try {
-    return new Date(s)
-      .toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-      .replace(',', '');
-  } catch {
-    return s;
-  }
+function longDate(s: string | null): string {
+  if (!s) return 'Date to be announced';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  return d
+    .toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+    .replace(',', '');
 }
 
-function monthLabel(s: string): string {
-  try {
-    return new Date(s).toLocaleDateString('en-GB', { month: 'long' });
-  } catch {
-    return '';
-  }
+function monthLabel(s: string | null): string {
+  if (!s) return '';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { month: 'long' });
 }
 
 function photoSpan(i: number): { gridColumn: string; gridRow: string } {
@@ -99,6 +97,10 @@ export function PastEditionsPage(): React.ReactElement {
   if (!selected) return <></>;
   const isUpcoming = selected.status !== 'past';
   const photos = isUpcoming ? [] : metaPhotos(selected.meta).map(photoSrc);
+  const whenWhere = [selected.date ? longDate(selected.date) : null, selected.venue]
+    .filter(Boolean)
+    .join(' at ');
+  const selectedTitle = selected.name || selected.album || `Edition ${String(selected.idx).padStart(2, '0')}`;
   const totalPages = past.totalPages;
   const total = past.total;
 
@@ -133,7 +135,8 @@ export function PastEditionsPage(): React.ReactElement {
                   setLightbox(null);
                 }}
               >
-                Edition {e.idx}, {monthLabel(e.date)}
+                Edition {e.idx}
+                {monthLabel(e.date) ? `, ${monthLabel(e.date)}` : ''}
               </button>
             ))}
           </div>
@@ -144,10 +147,10 @@ export function PastEditionsPage(): React.ReactElement {
               <div className="past-upcoming-body">
                 <p className="kicker kicker-light">Edition {selected.idx}</p>
                 <h2>
-                  {String(selected.idx).padStart(2, '0')}– {selected.name || selected.album}
+                  {String(selected.idx).padStart(2, '0')}– {selectedTitle}
                 </h2>
                 <p>
-                  {longDate(selected.date)} at {selected.venue}. Photos from the night land here after the edition.
+                  {whenWhere ? `${whenWhere}. ` : ''}Photos from the night land here after the edition.
                 </p>
                 <Link className="cta cta-solid" to="/editions">
                   See the edition
@@ -157,10 +160,10 @@ export function PastEditionsPage(): React.ReactElement {
           ) : (
             <div className="past-panel" role="tabpanel" aria-label={`Edition ${selected.idx}`}>
               <div className="past-panel-head">
-                <h2>{selected.name || selected.album}</h2>
+                <h2>{selectedTitle}</h2>
                 <div className="past-chips">
-                  <span>{longDate(selected.date)}</span>
-                  <span>{selected.venue}</span>
+                  {selected.date ? <span>{longDate(selected.date)}</span> : null}
+                  {selected.venue ? <span>{selected.venue}</span> : null}
                 </div>
               </div>
 

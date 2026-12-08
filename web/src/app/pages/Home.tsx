@@ -24,12 +24,11 @@ interface UpdateView {
   source_url: string | null;
 }
 
-function longDate(s: string): string {
-  try {
-    return new Date(s).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  } catch {
-    return s;
-  }
+function longDate(s: string | null): string {
+  if (!s) return 'Date to be announced';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 function shortDateLabel(s: string): string {
@@ -154,9 +153,9 @@ export function HomePage(): React.ReactElement {
 
   const edition = home?.nextEdition ?? null;
   const editionSub = edition
-    ? edition.artist
+    ? edition.album && edition.artist
       ? `${edition.album} by ${edition.artist}`
-      : 'An album listening brunch.'
+      : edition.album || 'An album listening brunch.'
     : null;
 
   const updateList: UpdateView[] = (updates ?? []).slice(0, 3);
@@ -262,7 +261,8 @@ export function HomePage(): React.ReactElement {
                   Next edition, in person
                 </p>
                 <h2 id="next-h" className="edition-title" data-rv="up" style={revealDelay(60)}>
-                  {String(edition.idx).padStart(2, '0')}– {edition.name || edition.album}
+                  {String(edition.idx).padStart(2, '0')}–{' '}
+                  {edition.name || edition.album || `Edition ${String(edition.idx).padStart(2, '0')}`}
                 </h2>
                 <p className="edition-sub" data-rv="up" style={revealDelay(105)}>
                   {editionSub}
@@ -274,11 +274,17 @@ export function HomePage(): React.ReactElement {
                   </div>
                   <div>
                     <dt>Where</dt>
-                    <dd>{edition.venue}</dd>
+                    <dd>{edition.venue || 'Venue to be announced'}</dd>
                   </div>
                   <div>
                     <dt>Ticket</dt>
-                    <dd>{naira(edition.price)}</dd>
+                    <dd>
+                      {edition.price !== null
+                        ? naira(edition.price)
+                        : edition.kind === 'virtual'
+                          ? 'Free'
+                          : 'Price to be announced'}
+                    </dd>
                   </div>
                 </dl>
                 <div className="edition-cta" data-rv="up" style={revealDelay(240)}>

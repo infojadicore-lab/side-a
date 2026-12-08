@@ -77,6 +77,7 @@ export function EditionsManager(): React.ReactElement {
   const [form, setForm] = useState<EditionForm>(EMPTY_FORM);
   const [editId, setEditId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
+  const [listError, setListError] = useState('');
   const [syncVals, setSyncVals] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -84,7 +85,17 @@ export function EditionsManager(): React.ReactElement {
   const [busyKey, runBusy] = useBusyKey();
 
   const load = useCallback((p: number) => {
-    void api<EditionsPage>(`/api/editions?page=${p}&limit=${LIMIT}`).then((res) => {
+    // Admin list includes drafts. The public list hides them, so it cannot be
+    // used here anymore.
+    void api<EditionsPage>(`/api/admin/editions?page=${p}&limit=${LIMIT}`).then((res) => {
+      if (!res.ok) {
+        setEditions([]);
+        setTotal(0);
+        setTotalPages(1);
+        setListError(res.status === 401 ? 'Sign in to load drafts and editions.' : 'Could not load editions.');
+        return;
+      }
+      setListError('');
       setEditions(res.body?.editions ?? []);
       setTotal(res.body?.total ?? 0);
       setTotalPages(res.body?.totalPages ?? 1);
@@ -131,25 +142,36 @@ export function EditionsManager(): React.ReactElement {
     if (photos.length > 0) meta.photos = photos;
     else delete meta.photos;
     if (Object.keys(meta).length === 0) meta = null;
-    const cap = parseInt(form.capacity, 10);
-    const payload = {
-      name: form.name.trim(),
-      kind: form.kind,
-      album: form.album.trim(),
-      artist: form.artist.trim(),
-      date: form.date ? new Date(form.date).toISOString() : new Date().toISOString(),
-      venue: form.venue.trim(),
-      price: parseInt(form.price, 10) || 0,
-      capacity: cap,
-      status: form.status,
-      tix_africa_url: form.tixUrl.trim(),
-      tix_africa_event_id: form.tixId.trim(),
-      meta,
+    const wholeNumber = (value: string): number | null | 'invalid' => {
+      const trimmed = value.trim();
+      if (!trimmed) return null;
+      const parsed = Number(trimmed);
+      return Number.isInteger(parsed) ? parsed : 'invalid';
     };
-    if (!payload.name || !payload.album || !payload.artist || !payload.venue || isNaN(cap)) {
-      setMsg('Fill name, album, artist, venue, capacity (idx auto)');
+    const price = wholeNumber(form.price);
+    const capacity = wholeNumber(form.capacity);
+    if (price === 'invalid' || capacity === 'invalid') {
+      setMsg('Price and capacity must be whole numbers');
       return;
     }
+    if ((price !== null && price < 0) || (capacity !== null && capacity < 1)) {
+      setMsg('Price cannot be negative and capacity must be above zero');
+      return;
+    }
+    const payload = {
+      name: form.name.trim() || null,
+      kind: form.kind,
+      album: form.album.trim() || null,
+      artist: form.artist.trim() || null,
+      date: form.date ? new Date(form.date).toISOString() : null,
+      venue: form.venue.trim() || null,
+      price,
+      capacity,
+      status: form.status,
+      tix_africa_url: form.tixUrl.trim() || null,
+      tix_africa_event_id: form.tixId.trim() || null,
+      meta,
+    };
     const url = editId ? `/api/admin/editions/${editId}` : '/api/admin/editions';
     const method = editId ? 'PATCH' : 'POST';
     setSaving(true);
@@ -190,11 +212,11 @@ export function EditionsManager(): React.ReactElement {
       name: ed.name || '',
       status: ed.status,
       album: ed.album || '',
-      artist: ed.artist,
+      artist: ed.artist || '',
       date: ed.date ? toLocalInput(ed.date) : '',
-      venue: ed.venue,
-      price: String(ed.price),
-      capacity: String(ed.capacity),
+      venue: ed.venue || '',
+      price: ed.price === null ? '' : String(ed.price),
+      capacity: ed.capacity === null ? '' : String(ed.capacity),
       tixUrl: ed.tix_africa_url || '',
       tixId: ed.tix_africa_event_id || '',
       address: metaString(ed.meta, 'address'),
@@ -312,24 +334,35 @@ export function EditionsManager(): React.ReactElement {
     .map((row) => row.trim())
     .filter(Boolean);
 
-  const now = Date.now();
-  const upcomingList = editions
-    .filter((e) => new Date(e.date).getTime() >= now)
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  const pastList = editions
-    .filter((e) => new Date(e.date).getTime() < now)
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  const ordered = [...upcomingList, ...pastList];
+  const editionTime = (e: Edition): number => (e.date ? new Date(e.date).getTime() : Number.NaN);
+  const byDate = (direction: 1 | -1) => (a: Edition, b: Edition): number => {
+    const at = editionTime(a);
+    const bt = editionTime(b);
+    if (Number.isNaN(at) && Number.isNaN(bt)) return a.idx - b.idx;
+    if (Number.isNaN(at)) return 1; // undated rows sit at the end
+    if (Number.isNaN(bt)) return -1;
+    return (at - bt) * direction;
+  };
+  const draftList = editions.filter((e) => e.status === 'draft').sort((a, b) => a.idx - b.idx);
+  const upcomingList = editions.filter((e) => e.status === 'upcoming').sort(byDate(1));
+  const pastList = editions.filter((e) => e.status === 'past').sort(byDate(-1));
+  const sections = [
+    { label: 'Drafts — hidden from the public site', rows: draftList },
+    { label: 'Upcoming — nearest first', rows: upcomingList },
+    { label: 'Past — latest first', rows: pastList },
+  ].filter((section) => section.rows.length > 0);
+  const ordered = [...draftList, ...upcomingList, ...pastList];
 
   return (
     <section className="screen active">
       <h2 className="section-title">Editions</h2>
       <p className="lede">
-        Create editions with <code>name</code> + <code>kind</code> physical/virtual. One Tix Africa event per edition;
-        spots sync via webhook or manual.
+        Create an edition with the details you have. Every field is optional and idx is assigned automatically. An
+        upcoming edition without a date is saved as a draft and stays off the public site until you add a date and set
+        it to Upcoming.
       </p>
       <div className="card" style={{ marginTop: 20 }}>
-        <p className="panel-label">New edition</p>
+        <p className="panel-label">New edition — all fields optional</p>
         <form className="rec-form" style={{ maxWidth: '100%' }} onSubmit={submit}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div className="field">
@@ -356,6 +389,7 @@ export function EditionsManager(): React.ReactElement {
                 onChange={(e) => set('status', e.target.value)}
                 style={selectStyle}
               >
+                <option value="draft">Draft</option>
                 <option value="upcoming">Upcoming</option>
                 <option value="past">Past</option>
               </select>
@@ -386,6 +420,7 @@ export function EditionsManager(): React.ReactElement {
                 value={form.date}
                 onChange={(e) => set('date', e.target.value)}
               />
+              <p className="hint">No date saves the edition as a draft. Add a date and set Upcoming to publish.</p>
             </div>
             <div className="field">
               <label htmlFor="ed-venue">Venue</label>
@@ -577,74 +612,86 @@ export function EditionsManager(): React.ReactElement {
       </div>
       <div className="card" style={{ marginTop: 12, padding: '0 14px' }}>
         {ordered.length === 0 ? (
-          <p className="board-empty">No editions — created editions will appear here.</p>
+          <p className="board-empty">{listError || 'No editions — created editions will appear here.'}</p>
         ) : (
           <>
-            {upcomingList.length > 0 && pastList.length > 0 ? (
-              <p className="panel-label">Upcoming — date yardstick (nearest first)</p>
-            ) : null}
-            {ordered.map((e) => {
-              const isUpcoming = new Date(e.date).getTime() >= now;
-              return (
-                <div key={e.id} className="board-row" style={{ alignItems: 'center' }}>
-                  <div className="board-rank">{e.idx}</div>
-                  <div className="board-main">
-                    <p className="board-title">
-                      {e.name || e.album} <span className="kind-badge">{e.kind || 'physical'}</span>{' '}
-                      <span className="pill">{isUpcoming ? 'upcoming' : 'past'}</span>
-                    </p>
-                    <p className="board-meta">
-                      {e.album} — {e.artist} · {e.venue} · ₦{e.price} · {e.spots_sold}/{e.capacity} sold (left{' '}
-                      {e.spotsLeft}) · {new Date(e.date).toLocaleDateString()}
-                    </p>
-                    {e.tix_africa_url ? (
-                      <p style={{ fontSize: 12.5, marginTop: 6 }}>
-                        <a href={e.tix_africa_url} target="_blank" rel="noopener noreferrer">
-                          {e.tix_africa_url}
-                        </a>{' '}
-                        {e.tix_africa_event_id || ''}
-                      </p>
-                    ) : null}
-                    {e.meta ? (
-                      <p style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                        meta: {JSON.stringify(e.meta).slice(0, 120)}
-                      </p>
-                    ) : null}
-                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                      <input
-                        type="number"
-                        placeholder="spotsSold"
-                        value={syncVals[e.id] ?? ''}
-                        onChange={(ev) => setSyncVals((s) => ({ ...s, [e.id]: ev.target.value }))}
-                        style={syncInputStyle}
-                      />
-                      <button
-                        type="button"
-                        className="btn small"
-                        onClick={() => {
-                          const v = parseInt(syncVals[e.id] ?? '', 10);
-                          if (isNaN(v)) return;
-                          runBusy(
-                            `sync-${e.id}`,
-                            api(`/api/admin/sync/editions/${e.id}`, {
-                              method: 'POST',
-                              body: JSON.stringify({ spotsSold: v }),
-                            }).then(() => load(page)),
-                          );
-                        }}
-                        disabled={busyKey === `sync-${e.id}`}
-                        aria-busy={busyKey === `sync-${e.id}`}
-                      >
-                        {busyKey === `sync-${e.id}` ? <Spinner /> : null} Sync spots
-                      </button>
-                      <button type="button" className="btn small" onClick={() => startEdit(e)}>
-                        Edit
-                      </button>
+            {sections.map((section) => (
+              <div key={section.label}>
+                <p className="panel-label" style={{ marginTop: 12 }}>
+                  {section.label}
+                </p>
+                {section.rows.map((e) => {
+                  const title = e.name || e.album || `Edition ${String(e.idx).padStart(2, '0')}`;
+                  const details = [
+                    [e.album, e.artist].filter(Boolean).join(' — '),
+                    e.venue,
+                    e.price !== null ? `₦${e.price}` : null,
+                    e.capacity !== null
+                      ? `${e.spots_sold}/${e.capacity} sold (left ${e.spotsLeft ?? 0})`
+                      : `${e.spots_sold} sold`,
+                    e.date ? new Date(e.date).toLocaleDateString() : 'Date to be announced',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  return (
+                    <div key={e.id} className="board-row" style={{ alignItems: 'center' }}>
+                      <div className="board-rank">{e.idx}</div>
+                      <div className="board-main">
+                        <p className="board-title">
+                          {title} <span className="kind-badge">{e.kind || 'physical'}</span>{' '}
+                          <span className="pill">{e.status}</span>
+                        </p>
+                        <p className="board-meta">{details}</p>
+                        {e.tix_africa_url ? (
+                          <p style={{ fontSize: 12.5, marginTop: 6 }}>
+                            <a href={e.tix_africa_url} target="_blank" rel="noopener noreferrer">
+                              {e.tix_africa_url}
+                            </a>{' '}
+                            {e.tix_africa_event_id || ''}
+                          </p>
+                        ) : null}
+                        {e.meta ? (
+                          <p style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                            meta: {JSON.stringify(e.meta).slice(0, 120)}
+                          </p>
+                        ) : null}
+                        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                          <input
+                            type="number"
+                            placeholder="spotsSold"
+                            value={syncVals[e.id] ?? ''}
+                            onChange={(ev) => setSyncVals((s) => ({ ...s, [e.id]: ev.target.value }))}
+                            style={syncInputStyle}
+                          />
+                          <button
+                            type="button"
+                            className="btn small"
+                            onClick={() => {
+                              const v = parseInt(syncVals[e.id] ?? '', 10);
+                              if (isNaN(v)) return;
+                              runBusy(
+                                `sync-${e.id}`,
+                                api(`/api/admin/sync/editions/${e.id}`, {
+                                  method: 'POST',
+                                  body: JSON.stringify({ spotsSold: v }),
+                                }).then(() => load(page)),
+                              );
+                            }}
+                            disabled={busyKey === `sync-${e.id}`}
+                            aria-busy={busyKey === `sync-${e.id}`}
+                          >
+                            {busyKey === `sync-${e.id}` ? <Spinner /> : null} Sync spots
+                          </button>
+                          <button type="button" className="btn small" onClick={() => startEdit(e)}>
+                            Edit
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            ))}
           </>
         )}
         <div className="update-filter" style={{ justifyContent: 'center', margin: '16px 0 12px' }}>

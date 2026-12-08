@@ -15,16 +15,18 @@ const SEAT_WAVE = [
   24, 25, 34, 23, 24, 12,
 ];
 
-function longDate(s: string): string {
-  try {
-    return new Date(s).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
-  } catch {
-    return s;
-  }
+function longDate(s: string | null): string {
+  if (!s) return 'Date to be announced';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 function editionSub(e: Edition): string {
-  if (e.artist && e.artist !== 'Various artists') return `${e.album} by ${e.artist}`;
+  const album = e.album?.trim();
+  const artist = e.artist?.trim();
+  if (album && artist && artist !== 'Various artists') return `${album} by ${artist}`;
+  if (album) return album;
   return 'A Nigerian RnB listening brunch.';
 }
 
@@ -287,7 +289,7 @@ export function EditionsPage(): React.ReactElement {
     );
   }
 
-  const sold = next.capacity - next.spotsLeft;
+  const sold = next.capacity !== null && next.spotsLeft !== null ? next.capacity - next.spotsLeft : null;
   const address = metaText(next.meta, 'address');
   const landmark = metaText(next.meta, 'landmark');
   const directionsUrl = metaText(next.meta, 'directionsUrl');
@@ -303,7 +305,7 @@ export function EditionsPage(): React.ReactElement {
               Side A Lagos <span>/ Edition {next.idx}, {next.kind === 'virtual' ? 'online' : 'in person'}</span>
             </p>
             <h1 id="ed-title" className="ed-title" data-rv="up" style={revealDelay(290)}>
-              {String(next.idx).padStart(2, '0')}– {next.name || next.album}
+              {String(next.idx).padStart(2, '0')}– {next.name || next.album || `Edition ${String(next.idx).padStart(2, '0')}`}
             </h1>
             <p className="ed-sub" data-rv="up" style={revealDelay(360)}>
               {editionSub(next)}
@@ -317,11 +319,17 @@ export function EditionsPage(): React.ReactElement {
             </div>
             <div data-rv="up" style={revealDelay(500)}>
               <dt>Where</dt>
-              <dd>{next.venue}</dd>
+              <dd>{next.venue || 'Venue to be announced'}</dd>
             </div>
             <div data-rv="up" style={revealDelay(570)}>
               <dt>Ticket</dt>
-              <dd>{naira(next.price)}</dd>
+              <dd>
+                {next.price !== null
+                  ? naira(next.price)
+                  : next.kind === 'virtual'
+                    ? 'Free'
+                    : 'Price to be announced'}
+              </dd>
             </div>
             <div data-rv="up" style={revealDelay(640)}>
               <dt>Album</dt>
@@ -332,12 +340,16 @@ export function EditionsPage(): React.ReactElement {
           <div className="ed-ticket-bar" data-rv="up" style={revealDelay(720)}>
             <div className="ed-ticket-meta">
               <span>
-                {next.spotsLeft} of {next.capacity} seats left
+                {next.capacity !== null && next.spotsLeft !== null
+                  ? `${next.spotsLeft} of ${next.capacity} seats left`
+                  : 'Seats to be announced'}
               </span>
               <span>Sold on Tix Africa</span>
             </div>
             <div className="ed-ticket-row">
-              <SeatWave sold={sold} capacity={next.capacity} />
+              {sold !== null && next.capacity !== null ? (
+                <SeatWave sold={sold} capacity={next.capacity} />
+              ) : null}
               {next.tix_africa_url ? (
                 <a className="cta cta-solid" href={next.tix_africa_url} target="_blank" rel="noopener noreferrer">
                   Get tickets
@@ -377,7 +389,7 @@ export function EditionsPage(): React.ReactElement {
         <section className="ed-where" aria-labelledby="ed-where-h">
           <div className="container ed-where-grid">
             <div className="ed-where-card" data-rv="up">
-              <h2 id="ed-where-h">Getting to {next.venue}.</h2>
+              <h2 id="ed-where-h">{next.venue ? `Getting to ${next.venue}.` : 'Getting there.'}</h2>
               {address ? <p className="ed-address">{address}</p> : null}
               {landmark ? (
                 <div className="ed-landmark">
@@ -410,7 +422,7 @@ export function EditionsPage(): React.ReactElement {
             </div>
             {mapUrl ? (
               <div className="ed-map" data-rv="mask" style={revealDelay(120)}>
-                <img src={mapUrl} alt={`Map to ${next.venue}`} />
+                <img src={mapUrl} alt={`Map to ${next.venue || 'the venue'}`} />
               </div>
             ) : null}
           </div>
@@ -476,7 +488,7 @@ export function EditionsPage(): React.ReactElement {
                   <span className="ed-next-tag">
                     Edition {e.idx}, {e.kind === 'virtual' ? 'online' : 'in person'}
                   </span>
-                  <h3>{e.name || e.album}</h3>
+                  <h3>{e.name || e.album || `Edition ${String(e.idx).padStart(2, '0')}`}</h3>
                   <p>
                     {longDate(e.date)}. {e.kind === 'virtual' ? 'Free on X Spaces.' : 'Tickets coming soon.'}
                   </p>

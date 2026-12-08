@@ -3,24 +3,40 @@ import { sql } from '../../db/index.js';
 export type EditionRow = {
   id: string;
   idx: number;
-  album?: string;
-  artist: string;
-  date: string;
-  venue: string;
-  price: number;
-  capacity: number;
+  album: string | null;
+  artist: string | null;
+  date: string | null;
+  venue: string | null;
+  price: number | null;
+  capacity: number | null;
   spots_sold: number;
   status: string;
   attendance: number | null;
   tix_africa_url: string | null;
   tix_africa_event_id: string | null;
-  name: string;
+  name: string | null;
   kind: string;
   meta: Record<string, unknown> | null;
 };
 
-export async function listEditions(opts: { kind?: string | undefined; status?: string | undefined; page: number; limit: number }): Promise<{
-  editions: (EditionRow & { spotsLeft: number })[];
+// Capacity and date are optional. Seats left only makes sense once a capacity
+// is set, so it stays null until then instead of turning into NaN.
+function withSpotsLeft(row: EditionRow): EditionRow & { spotsLeft: number | null } {
+  return {
+    ...row,
+    spotsLeft: row.capacity === null ? null : row.capacity - row.spots_sold,
+  };
+}
+
+export async function listEditions(opts: {
+  kind?: string | undefined;
+  status?: string | undefined;
+  page: number;
+  limit: number;
+  /** Admin lists include drafts; public lists default to published rows only. */
+  includeDrafts?: boolean;
+}): Promise<{
+  editions: (EditionRow & { spotsLeft: number | null })[];
   total: number;
   page: number;
   limit: number;
@@ -38,6 +54,8 @@ export async function listEditions(opts: { kind?: string | undefined; status?: s
   // until someone marks it past, so the date has to do the real work here:
   // once its date passes it drops off the public list even if unmarked.
   const upcomingGate = status === 'upcoming' ? sql`and date > now()` : sql`and true`;
+  // Drafts never surface on the public site. Only the admin list opts in.
+  const draftGate = opts.includeDrafts ? sql`and true` : sql`and status <> 'draft'`;
 
   let totalRows: { count: string | number }[];
   let rows: EditionRow[];
@@ -46,37 +64,42 @@ export async function listEditions(opts: { kind?: string | undefined; status?: s
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind} and status = ${status} ${upcomingGate}`;
     rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} and status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else if (kind) {
-    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} order by idx asc limit ${limit} offset ${offset}`;
+    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind} ${draftGate}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} ${draftGate} order by idx asc limit ${limit} offset ${offset}`;
   } else if (status) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where status = ${status} ${upcomingGate}`;
     rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else {
-    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions order by idx asc limit ${limit} offset ${offset}`;
+    totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where true ${draftGate}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where true ${draftGate} order by idx asc limit ${limit} offset ${offset}`;
   }
 
   const total = Number((totalRows[0] as { count: string | number }).count);
-  const editions = rows.map((r) => ({ ...r, spotsLeft: r.capacity - r.spots_sold }));
+  const editions = rows.map(withSpotsLeft);
   return { editions, total, page: opts.page, limit, totalPages: Math.ceil(total / limit) || 1 };
 }
 
-export async function syncEditionSpotsSold(id: string, spotsSold: number): Promise<EditionRow & { spotsLeft: number }> {
+export async function syncEditionSpotsSold(id: string, spotsSold: number): Promise<EditionRow & { spotsLeft: number | null }> {
   const rows = await sql<EditionRow[]>`
     update editions
-    set spots_sold = least(capacity, ${spotsSold})
+    set spots_sold = case
+      when capacity is null then ${spotsSold}
+      else least(capacity, ${spotsSold})
+    end
     where id = ${id}
     returning id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta
   `;
   if (rows.length === 0) throw new Error('Edition not found');
-  const r = rows[0] as EditionRow;
-  return { ...r, spotsLeft: r.capacity - r.spots_sold };
+  return withSpotsLeft(rows[0] as EditionRow);
 }
 
 export async function incrementEditionSoldByEventId(eventId: string, qty: number): Promise<void> {
   await sql`
     update editions
-    set spots_sold = least(capacity, spots_sold + ${qty})
+    set spots_sold = case
+      when capacity is null then spots_sold + ${qty}
+      else least(capacity, spots_sold + ${qty})
+    end
     where tix_africa_event_id = ${eventId}
   `;
 }

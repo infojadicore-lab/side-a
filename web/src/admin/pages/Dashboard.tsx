@@ -69,11 +69,19 @@ export function DashboardPage(): React.ReactElement {
           <div className="card" style={{ marginTop: 12 }}>
             <p className="panel-label">Next edition</p>
             <p style={{ fontFamily: 'Fraunces, serif' }}>
-              {home.nextEdition.name || home.nextEdition.album}{' '}
+              {home.nextEdition.name || home.nextEdition.album || `Edition ${home.nextEdition.idx}`}{' '}
               <span className="kind-badge">{home.nextEdition.kind || 'physical'}</span>
             </p>
             <p style={{ color: 'var(--cream-dim)', fontSize: 13.5, marginTop: 6 }}>
-              {home.nextEdition.venue} · {home.nextEdition.spotsLeft}/{home.nextEdition.capacity} left
+              {[
+                home.nextEdition.venue,
+                home.nextEdition.capacity !== null && home.nextEdition.spotsLeft !== null
+                  ? `${home.nextEdition.spotsLeft}/${home.nextEdition.capacity} left`
+                  : null,
+                home.nextEdition.date ? new Date(home.nextEdition.date).toLocaleDateString() : 'Date to be announced',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
               {home.nextEdition.tix_africa_url ? (
                 <>
                   {' '}

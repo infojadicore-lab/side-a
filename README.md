@@ -1,7 +1,7 @@
 # side-a
 
 Lean single-app monolith — Fastify + raw Postgres (`postgres` tagged templates). No ORM, no Turbo/Redis.
-Payments external: Tix Africa (tickets, per-edition) + Monnify payment link (merch, per-cart total). Backend tracks `spotsLeft = capacity - spotsSold` and merch `remaining`.
+Payments external: Tix Africa (tickets, per-edition) + Monnify payment link (merch, per-cart total). Backend tracks `spotsLeft = capacity - spotsSold` (`null` until a capacity is set) and merch `remaining`.
 
 ## Quick start
 
@@ -60,6 +60,7 @@ Optional: set `ADMIN_EMAILS` to a comma-separated list to limit `/api/admin/*`. 
 
 ## Payments & Inventory
 
+- Editions: every field is optional, so an edition can be created with only the `idx` the server assigns. An `upcoming` edition without a date is saved as `draft` and stays off the public site until you add a date and set it to Upcoming; `GET /api/editions` hides drafts, while `GET /api/admin/editions` lists them.
 - Tickets: “Get tickets” links to `editions.tix_africa_url` (one event per edition). Live `GET /api/editions` shows `spotsLeft`. Manual `POST /api/admin/sync/editions/:id` or `POST /api/webhooks/tix-africa` updates `spots_sold` (capped by capacity).
 - Merch: `POST /api/merch/orders` returns `monnifyLink` (per-cart total) for redirect. `GET /api/merch` shows `remaining`. Webhook/manual sync increments `sold`.
 
@@ -69,7 +70,7 @@ Optional: set `ADMIN_EMAILS` to a comma-separated list to limit `/api/admin/*`. 
 - `src/app.ts` — `buildApp()` (Fastify wiring, registers `/api` prefix)
 - `src/config.ts` — zod env
 - `src/db/` — `postgres` singleton + file-based migrations (`00N_*.sql`, `name/kind` on editions, `upvotes/downvotes` on board, `source` on updates)
-- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, spotsLeft, `tixAfricaUrl` per edition), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `site` (FAQ + voting close time), `media` (streams uploaded photos from R2), `home`, `webhooks`, `admin`
+- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, optional `album`/`artist`/`date`/`venue`/`price`/`capacity`, spotsLeft, `tixAfricaUrl` per edition), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `site` (FAQ + voting close time), `media` (streams uploaded photos from R2), `home`, `webhooks`, `admin`
 - `web/src/app` — public React app (Vite proxies `/api`), `web/src/admin` — admin app at `/admin`, `web/style.css` — shared styles. Board votes require `Authorization: Bearer <google_id_token>`.
 
 ## Board & Weekly Reset

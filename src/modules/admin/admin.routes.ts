@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { syncEditionSchema } from '../editions/editions.schema.js';
-import { syncEditionSpotsSold } from '../editions/editions.service.js';
+import { syncEditionSpotsSold, listEditions } from '../editions/editions.service.js';
 import { syncMerchSold } from '../merch/merch.service.js';
 import { syncMerchSchema } from '../merch/merch.schema.js';
 import { pickBoardEntry } from '../recommendations/board.service.js';
@@ -123,20 +123,71 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
-  // Editions CRUD — name/kind/meta; idx auto (hybrid: display sequential, linked by uuid)
-  const editionCreateSchema = z.object({
-    name: z.string().min(1),
-    kind: z.enum(['physical', 'virtual']).default('physical'),
-    album: z.string().min(1),
-    artist: z.string().min(1),
-    date: z.string().min(1),
-    venue: z.string().min(1),
-    price: z.number().int().min(0).default(0),
-    capacity: z.number().int().positive(),
-    status: z.enum(['upcoming', 'past']).default('upcoming'),
-    tix_africa_url: z.string().url().optional().or(z.literal('')),
-    tix_africa_event_id: z.string().optional().or(z.literal('')),
+  // Editions CRUD — every field is optional except the server-assigned idx.
+  // Blank strings from the admin form become null so the public site can tell
+  // "not set yet" apart from a real empty value.
+  const blankToNull = (value: unknown): unknown => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+  };
+
+  const optionalText = (max: number) =>
+    z.preprocess(blankToNull, z.string().max(max).nullable()).optional();
+
+  const optionalDate = z
+    .preprocess(
+      blankToNull,
+      z
+        .string()
+        .refine((value) => !Number.isNaN(Date.parse(value)), 'Enter a valid date and time')
+        .nullable(),
+    )
+    .optional();
+
+  const optionalUrl = z
+    .preprocess(blankToNull, z.string().url('Enter a valid URL').nullable())
+    .optional();
+
+  const editionFields = {
+    name: optionalText(200),
+    kind: z.enum(['physical', 'virtual']).optional(),
+    album: optionalText(300),
+    artist: optionalText(300),
+    date: optionalDate,
+    venue: optionalText(300),
+    price: z.number().int().min(0).nullable().optional(),
+    capacity: z.number().int().positive().nullable().optional(),
+    status: z.enum(['draft', 'upcoming', 'past']).optional(),
+    tix_africa_url: optionalUrl,
+    tix_africa_event_id: optionalText(200),
     meta: z.record(z.string(), z.unknown()).nullable().optional(),
+  };
+
+  // Separate schemas: .partial() would re-apply create defaults on PATCH and
+  // silently overwrite kind/status.
+  const editionCreateSchema = z.object({
+    ...editionFields,
+    kind: z.enum(['physical', 'virtual']).default('physical'),
+    status: z.enum(['draft', 'upcoming', 'past']).default('upcoming'),
+  });
+  const editionPatchSchema = z.object(editionFields);
+
+  // An upcoming edition without a date is a draft. It stays out of every
+  // public query until it has a date and is switched to upcoming.
+  const publishStatus = (status: string, date: string | null | undefined): string =>
+    status === 'upcoming' && !date ? 'draft' : status;
+
+  // Admin list: same shape as the public list, but drafts are included.
+  app.get('/admin/editions', async (request, reply) => {
+    const parsed = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        limit: z.coerce.number().int().min(1).max(50).default(5),
+      })
+      .safeParse(request.query);
+    if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
+    return listEditions({ ...parsed.data, includeDrafts: true });
   });
 
   app.post('/admin/editions', async (request, reply) => {
@@ -148,9 +199,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       await sql`select pg_advisory_xact_lock(hashtext('editions_idx'))`;
       const maxRow = await sql<{ max: number | null }[]>`select max(idx) as max from editions`;
       const nextIdx = ((maxRow[0] as { max: number | null }).max ?? 0) + 1;
+      const status = publishStatus(d.status, d.date);
       const rows = await sql<{ id: string }[]>`
         insert into editions (idx, name, kind, album, artist, date, venue, price, capacity, status, tix_africa_url, tix_africa_event_id, meta)
-        values (${nextIdx}, ${d.name}, ${d.kind}, ${d.album}, ${d.artist}, ${d.date}, ${d.venue}, ${d.price}, ${d.capacity}, ${d.status}, ${d.tix_africa_url || null}, ${d.tix_africa_event_id || null}, ${d.meta ? sql.json(d.meta as never) : null})
+        values (${nextIdx}, ${d.name ?? null}, ${d.kind}, ${d.album ?? null}, ${d.artist ?? null}, ${d.date ?? null}, ${d.venue ?? null}, ${d.price ?? null}, ${d.capacity ?? null}, ${status}, ${d.tix_africa_url ?? null}, ${d.tix_africa_event_id ?? null}, ${d.meta ? sql.json(d.meta as never) : null})
         returning id
       `;
       const id = (rows[0] as { id: string }).id;
@@ -165,14 +217,15 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch('/admin/editions/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const parsed = editionCreateSchema.partial().safeParse(request.body);
+    const parsed = editionPatchSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
     const d = parsed.data;
-    const fields: string[] = [];
-    const values: unknown[] = [];
     // Build dynamic update via sql helper
-    const existing = await sql`select id from editions where id = ${id}`;
-    if (existing.length === 0) return reply.status(404).send({ error: 'NotFound' });
+    const existingRows = await sql<{ status: string; date: string | null }[]>`select status, date from editions where id = ${id}`;
+    if (existingRows.length === 0) return reply.status(404).send({ error: 'NotFound' });
+    const existing = existingRows[0] as { status: string; date: string | null };
+    const nextDate = d.date !== undefined ? d.date : existing.date;
+    const nextStatus = publishStatus(d.status ?? existing.status, nextDate);
     // Use json_build approach: update only provided fields
     if (d.name !== undefined) await sql`update editions set name = ${d.name} where id = ${id}`;
     if (d.kind !== undefined) await sql`update editions set kind = ${d.kind} where id = ${id}`;
@@ -182,11 +235,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (d.venue !== undefined) await sql`update editions set venue = ${d.venue} where id = ${id}`;
     if (d.price !== undefined) await sql`update editions set price = ${d.price} where id = ${id}`;
     if (d.capacity !== undefined) await sql`update editions set capacity = ${d.capacity} where id = ${id}`;
-    if (d.status !== undefined) await sql`update editions set status = ${d.status} where id = ${id}`;
-    if (d.tix_africa_url !== undefined) await sql`update editions set tix_africa_url = ${d.tix_africa_url || null} where id = ${id}`;
-    if (d.tix_africa_event_id !== undefined) await sql`update editions set tix_africa_event_id = ${d.tix_africa_event_id || null} where id = ${id}`;
+    if (d.status !== undefined || nextStatus !== existing.status) {
+      await sql`update editions set status = ${nextStatus} where id = ${id}`;
+    }
+    if (d.tix_africa_url !== undefined) await sql`update editions set tix_africa_url = ${d.tix_africa_url} where id = ${id}`;
+    if (d.tix_africa_event_id !== undefined) await sql`update editions set tix_africa_event_id = ${d.tix_africa_event_id} where id = ${id}`;
     if (d.meta !== undefined) await sql`update editions set meta = ${d.meta ? sql.json(d.meta as never) : null} where id = ${id}`;
-    void fields; void values;
     const rows = await sql`select id, idx, name, kind, album, artist, date, venue, price, capacity, spots_sold, status, tix_africa_url, tix_africa_event_id, meta from editions where id = ${id}`;
     return { edition: rows[0] };
   });
