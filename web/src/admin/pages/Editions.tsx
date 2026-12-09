@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, authHeaders } from '../../lib/api.js';
-import type { Edition, EditionsPage } from '../../lib/types.js';
+import type { Edition, EditionsPage, EditionSong, EditionSongsPayload } from '../../lib/types.js';
 import { photoSrc } from '../../lib/content.js';
 import { Spinner, useBusyKey } from '../../components/Spinner.js';
 
@@ -17,6 +17,8 @@ interface EditionForm {
   venue: string;
   price: string;
   capacity: string;
+  adminCap: string;
+  publicCap: string;
   tixUrl: string;
   tixId: string;
   address: string;
@@ -25,6 +27,14 @@ interface EditionForm {
   mapUrl: string;
   photos: string;
   meta: string;
+}
+
+interface AdminPick {
+  id: string | null;
+  title: string;
+  artist: string;
+  note: string;
+  link: string;
 }
 
 const EMPTY_FORM: EditionForm = {
@@ -37,6 +47,8 @@ const EMPTY_FORM: EditionForm = {
   venue: '',
   price: '',
   capacity: '',
+  adminCap: '5',
+  publicCap: '5',
   tixUrl: '',
   tixId: '',
   address: '',
@@ -83,6 +95,11 @@ export function EditionsManager(): React.ReactElement {
   const [uploading, setUploading] = useState(false);
   const [photoUrl, setPhotoUrl] = useState('');
   const [busyKey, runBusy] = useBusyKey();
+  const [adminPicks, setAdminPicks] = useState<AdminPick[]>([]);
+  const [publicPicks, setPublicPicks] = useState<EditionSong[]>([]);
+  const [removedPickIds, setRemovedPickIds] = useState<string[]>([]);
+  const [picksMsg, setPicksMsg] = useState('');
+  const [picksBusy, setPicksBusy] = useState(false);
 
   const load = useCallback((p: number) => {
     // Admin list includes drafts. The public list hides them, so it cannot be
@@ -113,7 +130,124 @@ export function EditionsManager(): React.ReactElement {
 
   const set = (k: keyof EditionForm, v: string): void => setForm((f) => ({ ...f, [k]: v }));
 
-  const submit = (e: React.FormEvent): void => {
+  const setPick = (index: number, key: keyof Omit<AdminPick, 'id'>, value: string): void => {
+    setAdminPicks((rows) => rows.map((row, i) => (i === index ? { ...row, [key]: value } : row)));
+  };
+
+  const addPickRow = (): void => {
+    const cap = Number(form.adminCap.trim() || '0');
+    if (!Number.isInteger(cap) || cap <= 0) {
+      setPicksMsg('Set a Side A song cap above zero first.');
+      return;
+    }
+    if (adminPicks.length >= cap) {
+      setPicksMsg(`This edition has ${cap} Side A slot${cap === 1 ? '' : 's'}. Raise the cap to add more.`);
+      return;
+    }
+    setPicksMsg('');
+    setAdminPicks((rows) => [...rows, { id: null, title: '', artist: '', note: '', link: '' }]);
+  };
+
+  const removePickRow = (index: number): void => {
+    const row = adminPicks[index];
+    if (row?.id) setRemovedPickIds((ids) => [...ids, row.id as string]);
+    setAdminPicks((rows) => rows.filter((_, i) => i !== index));
+    setPicksMsg('');
+  };
+
+  const resetPicks = (): void => {
+    setAdminPicks([]);
+    setPublicPicks([]);
+    setRemovedPickIds([]);
+    setPicksMsg('');
+  };
+
+  const loadPicks = (editionId: string): void => {
+    setPicksMsg('Loading picks…');
+    void api<EditionSongsPayload>(`/api/admin/editions/${editionId}/songs`).then((res) => {
+      if (!res.ok) {
+        setPicksMsg('Could not load the picks for this edition.');
+        return;
+      }
+      setAdminPicks(
+        res.body.admin.map((song) => ({
+          id: song.id,
+          title: song.title,
+          artist: song.artist,
+          note: song.note ?? '',
+          link: song.link ?? '',
+        })),
+      );
+      setPublicPicks(res.body.public);
+      setRemovedPickIds([]);
+      setPicksMsg('');
+    });
+  };
+
+  const savePicks = async (editionId: string): Promise<string | null> => {
+    const valid = adminPicks.filter((pick) => pick.title.trim() || pick.artist.trim());
+    const incomplete = valid.find((pick) => !pick.title.trim() || !pick.artist.trim());
+    if (incomplete) return 'Each Side A pick needs a song or album and an artist.';
+    for (const id of removedPickIds) {
+      const res = await api(`/api/admin/edition-songs/${id}`, { method: 'DELETE' });
+      if (!res.ok) return (res.body as { error?: string }).error ?? 'Could not remove one of the picks.';
+    }
+    for (const pick of valid) {
+      const body = JSON.stringify({
+        title: pick.title.trim(),
+        artist: pick.artist.trim(),
+        note: pick.note.trim() || null,
+        link: pick.link.trim() || null,
+      });
+      const res = pick.id
+        ? await api(`/api/admin/edition-songs/${pick.id}`, { method: 'PATCH', body })
+        : await api(`/api/admin/editions/${editionId}/songs`, { method: 'POST', body });
+      if (!res.ok) {
+        const data = res.body as { error?: string; issues?: { message?: string }[] };
+        return data.issues?.[0]?.message ?? data.error ?? 'Could not save one of the picks.';
+      }
+    }
+    return null;
+  };
+
+  const savePublicPick = (song: EditionSong, status: 'published' | 'hidden'): void => {
+    if (picksBusy) return;
+    setPicksBusy(true);
+    setPicksMsg('');
+    void api<{ song: EditionSong; error?: string }>(`/api/admin/edition-songs/${song.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    })
+      .then((res) => {
+        if (!res.ok) {
+          setPicksMsg(res.body.error ?? 'Could not update that pick.');
+          return;
+        }
+        setPublicPicks((rows) => rows.map((row) => (row.id === res.body.song.id ? res.body.song : row)));
+        setPicksMsg(status === 'hidden' ? 'Pick hidden from the room board.' : 'Pick is back on the room board.');
+      })
+      .catch(() => setPicksMsg('Could not update that pick.'))
+      .finally(() => setPicksBusy(false));
+  };
+
+  const removePublicPick = (song: EditionSong): void => {
+    if (picksBusy) return;
+    setPicksBusy(true);
+    setPicksMsg('');
+    void api(`/api/admin/edition-songs/${song.id}`, { method: 'DELETE' })
+      .then((res) => {
+        if (!res.ok) {
+          setPicksMsg((res.body as { error?: string }).error ?? 'Could not remove that pick.');
+          return;
+        }
+        setPublicPicks((rows) => rows.filter((row) => row.id !== song.id));
+        setPicksMsg('Pick removed from the room board.');
+      })
+      .catch(() => setPicksMsg('Could not remove that pick.'))
+      .finally(() => setPicksBusy(false));
+  };
+
+  const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     if (saving) return;
     let meta: Record<string, unknown> | null = null;
@@ -158,6 +292,25 @@ export function EditionsManager(): React.ReactElement {
       setMsg('Price cannot be negative and capacity must be above zero');
       return;
     }
+    const adminCap = form.adminCap.trim() === '' ? 0 : Number(form.adminCap);
+    const publicCap = form.publicCap.trim() === '' ? 0 : Number(form.publicCap);
+    if (!Number.isInteger(adminCap) || !Number.isInteger(publicCap) || adminCap < 0 || publicCap < 0) {
+      setMsg('Song slots must be whole numbers of zero or more');
+      return;
+    }
+    if (adminCap > 10 || publicCap > 10 || adminCap + publicCap > 10) {
+      setMsg('Song slots cannot add up to more than 10. Split them between Side A and the room.');
+      return;
+    }
+    const validPicks = adminPicks.filter((pick) => pick.title.trim() || pick.artist.trim());
+    if (validPicks.some((pick) => !pick.title.trim() || !pick.artist.trim())) {
+      setMsg('Each Side A pick needs a song or album and an artist.');
+      return;
+    }
+    if (validPicks.length > adminCap) {
+      setMsg(`You added ${validPicks.length} Side A picks but the cap is ${adminCap}. Raise the cap or remove one.`);
+      return;
+    }
     const payload = {
       name: form.name.trim() || null,
       kind: form.kind,
@@ -170,27 +323,39 @@ export function EditionsManager(): React.ReactElement {
       status: form.status,
       tix_africa_url: form.tixUrl.trim() || null,
       tix_africa_event_id: form.tixId.trim() || null,
+      admin_song_cap: adminCap,
+      public_song_cap: publicCap,
       meta,
     };
     const url = editId ? `/api/admin/editions/${editId}` : '/api/admin/editions';
     const method = editId ? 'PATCH' : 'POST';
     setSaving(true);
     void api<{ edition?: Edition }>(url, { method, body: JSON.stringify(payload) })
-      .then((res) => {
+      .then(async (res) => {
         if (!res.ok) {
           const b = res.body as { issues?: { message?: string }[]; error?: string };
           setMsg(b.issues?.[0]?.message ?? b.error ?? JSON.stringify(res.body));
           return;
         }
+        const editionId = editId ?? res.body.edition?.id;
+        let pickError: string | null = null;
+        if (editionId) pickError = await savePicks(editionId);
         if (editId) {
-          setMsg('Updated');
+          setMsg(pickError ? `Edition updated. One pick did not save: ${pickError}` : 'Edition updated.');
           setEditId(null);
           setForm(EMPTY_FORM);
+          resetPicks();
           load(page);
         } else {
-          setMsg('Created — idx auto-assigned');
-          setForm(EMPTY_FORM);
           const newIdx = res.body.edition?.idx;
+          const pickCount = validPicks.length;
+          setMsg(
+            pickError
+              ? `Edition created. One pick did not save: ${pickError}`
+              : `Edition created with ${pickCount} Side A pick${pickCount === 1 ? '' : 's'}. idx auto-assigned.`,
+          );
+          setForm(EMPTY_FORM);
+          resetPicks();
           if (newIdx) {
             const target = Math.min(Math.ceil(newIdx / LIMIT), Math.ceil((total + 1) / LIMIT) || 1);
             if (target !== page) {
@@ -217,6 +382,8 @@ export function EditionsManager(): React.ReactElement {
       venue: ed.venue || '',
       price: ed.price === null ? '' : String(ed.price),
       capacity: ed.capacity === null ? '' : String(ed.capacity),
+      adminCap: String(ed.admin_song_cap ?? 5),
+      publicCap: String(ed.public_song_cap ?? 5),
       tixUrl: ed.tix_africa_url || '',
       tixId: ed.tix_africa_event_id || '',
       address: metaString(ed.meta, 'address'),
@@ -235,7 +402,10 @@ export function EditionsManager(): React.ReactElement {
         : '',
     });
     setEditId(ed.id);
-    setMsg('Editing — submit will PATCH this edition (idx auto, not editable)');
+    setRemovedPickIds([]);
+    setPicksMsg('');
+    loadPicks(ed.id);
+    setMsg('Editing this edition. idx is automatic and stays fixed.');
   };
 
   // Photos are managed separately from the form save: upload and remove hit the
@@ -452,6 +622,30 @@ export function EditionsManager(): React.ReactElement {
               />
             </div>
             <div className="field">
+              <label htmlFor="ed-admin-cap">Side A song slots</label>
+              <input
+                id="ed-admin-cap"
+                type="number"
+                min={0}
+                max={10}
+                value={form.adminCap}
+                onChange={(e) => set('adminCap', e.target.value)}
+              />
+              <p className="hint">Side A picks on this edition.</p>
+            </div>
+            <div className="field">
+              <label htmlFor="ed-public-cap">Room song slots</label>
+              <input
+                id="ed-public-cap"
+                type="number"
+                min={0}
+                max={10}
+                value={form.publicCap}
+                onChange={(e) => set('publicCap', e.target.value)}
+              />
+              <p className="hint">Attendee picks. Both caps add up to 10 or less.</p>
+            </div>
+            <div className="field">
               <label htmlFor="ed-tix-url">Tix Africa URL</label>
               <input
                 id="ed-tix-url"
@@ -581,6 +775,140 @@ export function EditionsManager(): React.ReactElement {
               placeholder='{"streamUrl":"https://..."}'
             />
           </div>
+
+          <div className="admin-picks">
+            <div className="admin-picks-head">
+              <div>
+                <p className="panel-label" style={{ margin: 0 }}>
+                  Side A picks for this edition
+                </p>
+                <p className="hint">
+                  Add the records Side A wants in the room. These appear on the Side A board, not the room board.
+                </p>
+              </div>
+              <span className="admin-picks-count">
+                {adminPicks.length} / {form.adminCap.trim() || '0'}
+              </span>
+            </div>
+            {adminPicks.length === 0 ? (
+              <p className="hint">No Side A pick yet. Add one below.</p>
+            ) : (
+              adminPicks.map((pick, index) => (
+                <div className="admin-pick-row" key={pick.id ?? `new-${index}`}>
+                  <div className="admin-pick-top">
+                    <span className="admin-pick-tag">{pick.id ? 'Saved pick' : 'New pick'}</span>
+                    <button type="button" className="btn small" onClick={() => removePickRow(index)}>
+                      Remove
+                    </button>
+                  </div>
+                  <div className="admin-pick-grid">
+                    <div className="field">
+                      <label htmlFor={`pick-title-${index}`}>Song or album</label>
+                      <input
+                        id={`pick-title-${index}`}
+                        value={pick.title}
+                        maxLength={200}
+                        onChange={(e) => setPick(index, 'title', e.target.value)}
+                        placeholder="Optimistic"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`pick-artist-${index}`}>Artist</label>
+                      <input
+                        id={`pick-artist-${index}`}
+                        value={pick.artist}
+                        maxLength={200}
+                        onChange={(e) => setPick(index, 'artist', e.target.value)}
+                        placeholder="Sounds of Blackness"
+                      />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`pick-note-${index}`}>Why this one? (optional)</label>
+                    <input
+                      id={`pick-note-${index}`}
+                      value={pick.note}
+                      maxLength={500}
+                      onChange={(e) => setPick(index, 'note', e.target.value)}
+                      placeholder="One line for the room."
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`pick-link-${index}`}>Listening link (optional)</label>
+                    <input
+                      id={`pick-link-${index}`}
+                      value={pick.link}
+                      onChange={(e) => setPick(index, 'link', e.target.value)}
+                      placeholder="https://open.spotify.com/..."
+                    />
+                  </div>
+                </div>
+              ))
+            )}
+            <button
+              type="button"
+              className="btn small"
+              onClick={addPickRow}
+              disabled={adminPicks.length >= (Number(form.adminCap.trim() || '0') || 0)}
+            >
+              Add another Side A pick
+            </button>
+            <p className="hint">Picks save with the edition. Existing picks can be edited or removed here.</p>
+          </div>
+
+          {editId ? (
+            <div className="admin-picks">
+              <div className="admin-picks-head">
+                <div>
+                  <p className="panel-label" style={{ margin: 0 }}>
+                    Room picks from attendees
+                  </p>
+                  <p className="hint">Signed-in attendees add these. You can hide or remove a pick.</p>
+                </div>
+                <span className="admin-picks-count">
+                  {publicPicks.length} / {form.publicCap.trim() || '0'}
+                </span>
+              </div>
+              {publicPicks.length === 0 ? (
+                <p className="hint">No attendee picks yet.</p>
+              ) : (
+                publicPicks.map((song) => (
+                  <div className="admin-room-pick" key={song.id}>
+                    <div className="admin-room-pick-main">
+                      <p className="board-title" style={{ margin: 0 }}>
+                        {song.title} <span style={{ color: 'var(--muted)' }}>by {song.artist}</span>
+                        {song.status === 'hidden' ? <span className="pill">hidden</span> : null}
+                      </p>
+                      <p className="board-meta" style={{ marginTop: 3 }}>
+                        by {song.author_name} · {song.upvotes} up · {song.downvotes} down
+                        {song.note ? ` · ${song.note}` : ''}
+                      </p>
+                    </div>
+                    <div className="admin-room-pick-actions">
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={picksBusy}
+                        onClick={() => savePublicPick(song, song.status === 'hidden' ? 'published' : 'hidden')}
+                      >
+                        {song.status === 'hidden' ? 'Show' : 'Hide'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={picksBusy}
+                        onClick={() => removePublicPick(song)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : null}
+          {picksMsg ? <p className="hint" role="status">{picksMsg}</p> : null}
+
           <button type="submit" className="btn primary" disabled={saving} aria-busy={saving}>
             {saving ? <Spinner /> : null} {editId ? 'Update edition' : 'Create edition'}
           </button>
@@ -591,6 +919,7 @@ export function EditionsManager(): React.ReactElement {
               onClick={() => {
                 setEditId(null);
                 setForm(EMPTY_FORM);
+                resetPicks();
                 setMsg('');
               }}
             >

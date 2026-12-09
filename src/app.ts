@@ -8,6 +8,7 @@ import { errorHandler } from './lib/errors.js';
 import { loggerOptions } from './lib/logger.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { editionRoutes } from './modules/editions/editions.routes.js';
+import { editionSongRoutes } from './modules/editions/editionSongs.routes.js';
 import { merchRoutes } from './modules/merch/merch.routes.js';
 import { songRoutes } from './modules/songs/songs.routes.js';
 import { recommendationRoutes } from './modules/recommendations/recommendations.routes.js';
@@ -54,6 +55,7 @@ export function buildApp() {
   app.get('/health', async () => ({ status: 'ok' as const }));
   void app.register(healthRoutes, { prefix: '/api' });
   void app.register(editionRoutes, { prefix: '/api' });
+  void app.register(editionSongRoutes, { prefix: '/api' });
   void app.register(merchRoutes, { prefix: '/api' });
   void app.register(songRoutes, { prefix: '/api' });
   void app.register(recommendationRoutes, { prefix: '/api' });

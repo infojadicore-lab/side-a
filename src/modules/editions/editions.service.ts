@@ -16,6 +16,8 @@ export type EditionRow = {
   tix_africa_event_id: string | null;
   name: string | null;
   kind: string;
+  admin_song_cap: number;
+  public_song_cap: number;
   meta: Record<string, unknown> | null;
 };
 
@@ -62,16 +64,16 @@ export async function listEditions(opts: {
 
   if (kind && status) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind} and status = ${status} ${upcomingGate}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} and status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, admin_song_cap, public_song_cap, meta from editions where kind = ${kind} and status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else if (kind) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where kind = ${kind} ${draftGate}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where kind = ${kind} ${draftGate} order by idx asc limit ${limit} offset ${offset}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, admin_song_cap, public_song_cap, meta from editions where kind = ${kind} ${draftGate} order by idx asc limit ${limit} offset ${offset}`;
   } else if (status) {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where status = ${status} ${upcomingGate}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, admin_song_cap, public_song_cap, meta from editions where status = ${status} ${upcomingGate} order by idx ${status === 'past' ? sql`desc` : sql`asc`} limit ${limit} offset ${offset}`;
   } else {
     totalRows = await sql<{ count: string | number }[]>`select count(*) as count from editions where true ${draftGate}`;
-    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta from editions where true ${draftGate} order by idx asc limit ${limit} offset ${offset}`;
+    rows = await sql<EditionRow[]>`select id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, admin_song_cap, public_song_cap, meta from editions where true ${draftGate} order by idx asc limit ${limit} offset ${offset}`;
   }
 
   const total = Number((totalRows[0] as { count: string | number }).count);
@@ -87,7 +89,7 @@ export async function syncEditionSpotsSold(id: string, spotsSold: number): Promi
       else least(capacity, ${spotsSold})
     end
     where id = ${id}
-    returning id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, meta
+    returning id, idx, album, artist, date, venue, price, capacity, spots_sold, status, attendance, tix_africa_url, tix_africa_event_id, name, kind, admin_song_cap, public_song_cap, meta
   `;
   if (rows.length === 0) throw new Error('Edition not found');
   return withSpotsLeft(rows[0] as EditionRow);

@@ -5,6 +5,7 @@ import type { Edition, EditionsPage, SiteSettings } from '../../lib/types.js';
 import { naira } from '../../lib/format.js';
 import { metaPhotos, metaText, photoSrc } from '../../lib/content.js';
 import { revealDelay } from '../reveal.js';
+import { EditionBoards } from '../../components/EditionBoards.js';
 
 const HERO_VIDEO = '/design/hero.mp4';
 const HERO_POSTER = '/design/hero-poster.jpg';
@@ -388,6 +389,8 @@ export function EditionsPage(): React.ReactElement {
       </section>
 
       <SealedStatement />
+
+      <EditionBoards editionId={next.id} editionIdx={next.idx} />
 
       {hasVenueDetails ? (
         <section className="ed-where" aria-labelledby="ed-where-h">

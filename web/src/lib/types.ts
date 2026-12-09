@@ -17,6 +17,8 @@ export interface Edition {
   tix_africa_event_id: string | null;
   name: string | null;
   kind: string;
+  admin_song_cap: number;
+  public_song_cap: number;
   meta: Record<string, unknown> | null;
 }
 
@@ -29,6 +31,30 @@ export interface Paged<T> {
 }
 
 export type EditionsPage = Paged<Edition>;
+
+export interface EditionSong {
+  id: string;
+  edition_id: string;
+  board: 'admin' | 'public';
+  title: string;
+  artist: string;
+  note: string | null;
+  link: string | null;
+  author_name: string;
+  author_google_id: string | null;
+  status: string;
+  upvotes: number;
+  downvotes: number;
+  score: number;
+  created_at: string;
+}
+
+export interface EditionSongsPayload {
+  edition: { id: string; idx: number; name: string | null };
+  caps: { admin: number; public: number };
+  admin: EditionSong[];
+  public: EditionSong[];
+}
 
 export interface SongComment {
   id: string;

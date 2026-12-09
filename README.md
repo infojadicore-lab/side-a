@@ -64,13 +64,23 @@ Optional: set `ADMIN_EMAILS` to a comma-separated list to limit `/api/admin/*`. 
 - Tickets: “Get tickets” links to `editions.tix_africa_url` (one event per edition). Live `GET /api/editions` shows `spotsLeft`. Manual `POST /api/admin/sync/editions/:id` or `POST /api/webhooks/tix-africa` updates `spots_sold` (capped by capacity).
 - Merch: `POST /api/merch/orders` returns `monnifyLink` (per-cart total) for redirect. `GET /api/merch` shows `remaining`. Webhook/manual sync increments `sold`.
 
+## Edition song boards
+
+Every edition has two boards: Side A picks and room picks. Caps live on the edition (`admin_song_cap`, `public_song_cap`), default to 5 and 5, and cannot add up to more than 10. Change them on the edition create/edit form.
+
+- `GET /api/editions/:id/songs` → both published boards plus `caps`.
+- `POST /api/editions/:id/songs` → signed-in attendee pick on the room board. The author name is the first name from the verified Google profile.
+- `POST /api/edition-songs/:id/vote {direction}` → Google-gated up/down vote. Sending the same direction again removes the vote.
+- Admin forms on the Editions page add Side A picks in the same flow as the edition, so there is no second upload screen. Admin routes: `GET/POST /api/admin/editions/:id/songs`, `PATCH/DELETE /api/admin/edition-songs/:id`.
+- Caps gate only new picks. Lowering a cap leaves existing picks in place until an admin removes them.
+
 ## Structure
 
 - `src/server.ts` — entry
 - `src/app.ts` — `buildApp()` (Fastify wiring, registers `/api` prefix)
 - `src/config.ts` — zod env
 - `src/db/` — `postgres` singleton + file-based migrations (`00N_*.sql`, `name/kind` on editions, `upvotes/downvotes` on board, `source` on updates)
-- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, optional `album`/`artist`/`date`/`venue`/`price`/`capacity`, spotsLeft, `tixAfricaUrl` per edition), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `site` (FAQ + voting close time), `media` (streams uploaded photos from R2), `home`, `webhooks`, `admin`
+- `src/modules/editions` (`name`/`kind` physical/virtual + `meta`, optional `album`/`artist`/`date`/`venue`/`price`/`capacity`, spotsLeft, `tixAfricaUrl`, per-edition song caps and two song boards), `songs`, `recommendations`+`board` (top-12 by `score`), `merch`, `updates` (`source` manual), `site` (FAQ + voting close time), `media` (streams uploaded photos from R2), `home`, `webhooks`, `admin`
 - `web/src/app` — public React app (Vite proxies `/api`), `web/src/admin` — admin app at `/admin`, `web/style.css` — shared styles. Board votes require `Authorization: Bearer <google_id_token>`.
 
 ## Board & Weekly Reset

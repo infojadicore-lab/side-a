@@ -2,6 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { syncEditionSchema } from '../editions/editions.schema.js';
 import { syncEditionSpotsSold, listEditions } from '../editions/editions.service.js';
+import {
+  createEditionSong,
+  deleteEditionSong,
+  listEditionSongs,
+  updateEditionSong,
+} from '../editions/editionSongs.service.js';
+import {
+  createEditionSongSchema,
+  updateEditionSongSchema,
+} from '../editions/editionSongs.schema.js';
 import { syncMerchSold } from '../merch/merch.service.js';
 import { syncMerchSchema } from '../merch/merch.schema.js';
 import { pickBoardEntry } from '../recommendations/board.service.js';
@@ -161,6 +171,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     status: z.enum(['draft', 'upcoming', 'past']).optional(),
     tix_africa_url: optionalUrl,
     tix_africa_event_id: optionalText(200),
+    admin_song_cap: z.number().int().min(0).max(10).optional(),
+    public_song_cap: z.number().int().min(0).max(10).optional(),
     meta: z.record(z.string(), z.unknown()).nullable().optional(),
   };
 
@@ -194,6 +206,14 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const parsed = editionCreateSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
     const d = parsed.data;
+    const adminCap = d.admin_song_cap ?? 5;
+    const publicCap = d.public_song_cap ?? 5;
+    if (adminCap + publicCap > 10) {
+      return reply.status(400).send({
+        error: 'ValidationError',
+        message: 'Side A picks and room picks cannot add up to more than 10.',
+      });
+    }
     try {
       // Advisory lock to serialize idx assignment (display sequential, linked by uuid)
       await sql`select pg_advisory_xact_lock(hashtext('editions_idx'))`;
@@ -201,12 +221,12 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const nextIdx = ((maxRow[0] as { max: number | null }).max ?? 0) + 1;
       const status = publishStatus(d.status, d.date);
       const rows = await sql<{ id: string }[]>`
-        insert into editions (idx, name, kind, album, artist, date, venue, price, capacity, status, tix_africa_url, tix_africa_event_id, meta)
-        values (${nextIdx}, ${d.name ?? null}, ${d.kind}, ${d.album ?? null}, ${d.artist ?? null}, ${d.date ?? null}, ${d.venue ?? null}, ${d.price ?? null}, ${d.capacity ?? null}, ${status}, ${d.tix_africa_url ?? null}, ${d.tix_africa_event_id ?? null}, ${d.meta ? sql.json(d.meta as never) : null})
+        insert into editions (idx, name, kind, album, artist, date, venue, price, capacity, status, tix_africa_url, tix_africa_event_id, admin_song_cap, public_song_cap, meta)
+        values (${nextIdx}, ${d.name ?? null}, ${d.kind}, ${d.album ?? null}, ${d.artist ?? null}, ${d.date ?? null}, ${d.venue ?? null}, ${d.price ?? null}, ${d.capacity ?? null}, ${status}, ${d.tix_africa_url ?? null}, ${d.tix_africa_event_id ?? null}, ${adminCap}, ${publicCap}, ${d.meta ? sql.json(d.meta as never) : null})
         returning id
       `;
       const id = (rows[0] as { id: string }).id;
-      const edition = await sql`select id, idx, name, kind, album, artist, date, venue, price, capacity, spots_sold, status, tix_africa_url, tix_africa_event_id, meta from editions where id = ${id}`;
+      const edition = await sql`select id, idx, name, kind, album, artist, date, venue, price, capacity, spots_sold, status, tix_africa_url, tix_africa_event_id, admin_song_cap, public_song_cap, meta from editions where id = ${id}`;
       return reply.status(201).send({ edition: edition[0] });
     } catch (e) {
       const msg = (e as Error).message;
@@ -221,11 +241,29 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
     const d = parsed.data;
     // Build dynamic update via sql helper
-    const existingRows = await sql<{ status: string; date: string | null }[]>`select status, date from editions where id = ${id}`;
+    const existingRows = await sql<{
+      status: string;
+      date: string | null;
+      admin_song_cap: number;
+      public_song_cap: number;
+    }[]>`select status, date, admin_song_cap, public_song_cap from editions where id = ${id}`;
     if (existingRows.length === 0) return reply.status(404).send({ error: 'NotFound' });
-    const existing = existingRows[0] as { status: string; date: string | null };
+    const existing = existingRows[0] as {
+      status: string;
+      date: string | null;
+      admin_song_cap: number;
+      public_song_cap: number;
+    };
     const nextDate = d.date !== undefined ? d.date : existing.date;
     const nextStatus = publishStatus(d.status ?? existing.status, nextDate);
+    const nextAdminCap = d.admin_song_cap ?? existing.admin_song_cap;
+    const nextPublicCap = d.public_song_cap ?? existing.public_song_cap;
+    if (nextAdminCap + nextPublicCap > 10) {
+      return reply.status(400).send({
+        error: 'ValidationError',
+        message: 'Side A picks and room picks cannot add up to more than 10.',
+      });
+    }
     // Use json_build approach: update only provided fields
     if (d.name !== undefined) await sql`update editions set name = ${d.name} where id = ${id}`;
     if (d.kind !== undefined) await sql`update editions set kind = ${d.kind} where id = ${id}`;
@@ -240,9 +278,73 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     }
     if (d.tix_africa_url !== undefined) await sql`update editions set tix_africa_url = ${d.tix_africa_url} where id = ${id}`;
     if (d.tix_africa_event_id !== undefined) await sql`update editions set tix_africa_event_id = ${d.tix_africa_event_id} where id = ${id}`;
+    if (d.admin_song_cap !== undefined) await sql`update editions set admin_song_cap = ${d.admin_song_cap} where id = ${id}`;
+    if (d.public_song_cap !== undefined) await sql`update editions set public_song_cap = ${d.public_song_cap} where id = ${id}`;
     if (d.meta !== undefined) await sql`update editions set meta = ${d.meta ? sql.json(d.meta as never) : null} where id = ${id}`;
-    const rows = await sql`select id, idx, name, kind, album, artist, date, venue, price, capacity, spots_sold, status, tix_africa_url, tix_africa_event_id, meta from editions where id = ${id}`;
+    const rows = await sql`select id, idx, name, kind, album, artist, date, venue, price, capacity, spots_sold, status, tix_africa_url, tix_africa_event_id, admin_song_cap, public_song_cap, meta from editions where id = ${id}`;
     return { edition: rows[0] };
+  });
+
+  // Edition song boards. Side A picks are added here, in the same edition
+  // workflow, so admins do not have to create an edition and then hunt for a
+  // separate upload screen.
+  app.get('/admin/editions/:id/songs', async (request, reply) => {
+    const parsedId = z.string().uuid().safeParse((request.params as { id?: string }).id);
+    if (!parsedId.success) return reply.status(400).send({ error: 'ValidationError', message: 'Invalid edition id' });
+    try {
+      return await listEditionSongs(parsedId.data, { includeHidden: true });
+    } catch (e) {
+      const err = e as Error & { statusCode?: number };
+      return reply.status(err.statusCode ?? 500).send({ error: err.message });
+    }
+  });
+
+  app.post('/admin/editions/:id/songs', async (request, reply) => {
+    const parsedId = z.string().uuid().safeParse((request.params as { id?: string }).id);
+    if (!parsedId.success) return reply.status(400).send({ error: 'ValidationError', message: 'Invalid edition id' });
+    const parsed = createEditionSongSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
+    try {
+      const song = await createEditionSong({
+        editionId: parsedId.data,
+        board: 'admin',
+        title: parsed.data.title,
+        artist: parsed.data.artist,
+        note: parsed.data.note ?? null,
+        link: parsed.data.link ?? null,
+        authorName: 'Side A',
+      });
+      return reply.status(201).send({ song });
+    } catch (e) {
+      const err = e as Error & { statusCode?: number };
+      return reply.status(err.statusCode ?? 500).send({ error: err.message });
+    }
+  });
+
+  app.patch('/admin/edition-songs/:id', async (request, reply) => {
+    const parsedId = z.string().uuid().safeParse((request.params as { id?: string }).id);
+    if (!parsedId.success) return reply.status(400).send({ error: 'ValidationError', message: 'Invalid song id' });
+    const parsed = updateEditionSongSchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(400).send({ error: 'ValidationError', issues: parsed.error.issues });
+    try {
+      const song = await updateEditionSong(parsedId.data, parsed.data);
+      return { song };
+    } catch (e) {
+      const err = e as Error & { statusCode?: number };
+      return reply.status(err.statusCode ?? 500).send({ error: err.message });
+    }
+  });
+
+  app.delete('/admin/edition-songs/:id', async (request, reply) => {
+    const parsedId = z.string().uuid().safeParse((request.params as { id?: string }).id);
+    if (!parsedId.success) return reply.status(400).send({ error: 'ValidationError', message: 'Invalid song id' });
+    try {
+      await deleteEditionSong(parsedId.data);
+      return { ok: true };
+    } catch (e) {
+      const err = e as Error & { statusCode?: number };
+      return reply.status(err.statusCode ?? 500).send({ error: err.message });
+    }
   });
 
   // Edition photos. Files land in R2 and only the object key is stored in
