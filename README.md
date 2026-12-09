@@ -60,7 +60,7 @@ Optional: set `ADMIN_EMAILS` to a comma-separated list to limit `/api/admin/*`. 
 
 ## Payments & Inventory
 
-- Editions: every field is optional, so an edition can be created with only the `idx` the server assigns. An `upcoming` edition without a date is saved as `draft` and stays off the public site until you add a date and set it to Upcoming; `GET /api/editions` hides drafts, while `GET /api/admin/editions` lists them.
+- Editions: every field is optional, so an edition can be created with only the `idx` the server assigns. Blank fields are sent as `null` and left out of the public pages and admin lists instead of being filled with placeholder copy. An `upcoming` edition without a date is saved as `draft` and stays off the public site until you add a date and set it to Upcoming; `GET /api/editions` hides drafts, while `GET /api/admin/editions` lists them.
 - Tickets: “Get tickets” links to `editions.tix_africa_url` (one event per edition). Live `GET /api/editions` shows `spotsLeft`. Manual `POST /api/admin/sync/editions/:id` or `POST /api/webhooks/tix-africa` updates `spots_sold` (capped by capacity).
 - Merch: `POST /api/merch/orders` returns `monnifyLink` (per-cart total) for redirect. `GET /api/merch` shows `remaining`. Webhook/manual sync increments `sold`.
 

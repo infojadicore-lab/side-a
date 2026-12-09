@@ -30,6 +30,16 @@ export function DashboardPage(): React.ReactElement {
     };
   }, []);
 
+  const nextDetails = home?.nextEdition
+    ? [
+        home.nextEdition.venue,
+        home.nextEdition.capacity !== null && home.nextEdition.spotsLeft !== null
+          ? `${home.nextEdition.spotsLeft}/${home.nextEdition.capacity} left`
+          : null,
+        home.nextEdition.date ? new Date(home.nextEdition.date).toLocaleDateString() : null,
+      ].filter((value): value is string => Boolean(value))
+    : [];
+
   return (
     <section className="screen active">
       <p className="eyebrow">Side A Lagos — operations</p>
@@ -41,7 +51,11 @@ export function DashboardPage(): React.ReactElement {
           <p className="stat-label">Board queued (top 12)</p>
         </div>
         <div className="card">
-          <p className="stat-value">{upcoming ? `${upcoming.spotsLeft}/${upcoming.capacity}` : '—'}</p>
+          <p className="stat-value">
+            {upcoming && upcoming.capacity !== null && upcoming.spotsLeft !== null
+              ? `${upcoming.spotsLeft}/${upcoming.capacity}`
+              : '—'}
+          </p>
           <p className="stat-label">Next edition spots left</p>
         </div>
         <div className="card">
@@ -72,26 +86,19 @@ export function DashboardPage(): React.ReactElement {
               {home.nextEdition.name || home.nextEdition.album || `Edition ${home.nextEdition.idx}`}{' '}
               <span className="kind-badge">{home.nextEdition.kind || 'physical'}</span>
             </p>
-            <p style={{ color: 'var(--cream-dim)', fontSize: 13.5, marginTop: 6 }}>
-              {[
-                home.nextEdition.venue,
-                home.nextEdition.capacity !== null && home.nextEdition.spotsLeft !== null
-                  ? `${home.nextEdition.spotsLeft}/${home.nextEdition.capacity} left`
-                  : null,
-                home.nextEdition.date ? new Date(home.nextEdition.date).toLocaleDateString() : 'Date to be announced',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              {home.nextEdition.tix_africa_url ? (
-                <>
-                  {' '}
-                  ·{' '}
-                  <a href={home.nextEdition.tix_africa_url} target="_blank" rel="noopener noreferrer">
-                    Tix Africa
-                  </a>
-                </>
-              ) : null}
-            </p>
+            {nextDetails.length > 0 || home.nextEdition.tix_africa_url ? (
+              <p style={{ color: 'var(--cream-dim)', fontSize: 13.5, marginTop: 6 }}>
+                {nextDetails.join(' · ')}
+                {home.nextEdition.tix_africa_url ? (
+                  <>
+                    {nextDetails.length > 0 ? ' · ' : null}
+                    <a href={home.nextEdition.tix_africa_url} target="_blank" rel="noopener noreferrer">
+                      Tix Africa
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

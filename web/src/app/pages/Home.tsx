@@ -24,10 +24,11 @@ interface UpdateView {
   source_url: string | null;
 }
 
-function longDate(s: string | null): string {
-  if (!s) return 'Date to be announced';
+// Null when the field is missing, so the page does not invent placeholder copy.
+function longDate(s: string | null): string | null {
+  if (!s) return null;
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
@@ -152,11 +153,9 @@ export function HomePage(): React.ReactElement {
       : null;
 
   const edition = home?.nextEdition ?? null;
-  const editionSub = edition
-    ? edition.album && edition.artist
-      ? `${edition.album} by ${edition.artist}`
-      : edition.album || 'An album listening brunch.'
-    : null;
+  const editionSub = edition ? (edition.album && edition.artist ? `${edition.album} by ${edition.artist}` : edition.album) : null;
+  const editionDate = edition ? longDate(edition.date) : null;
+  const hasEditionRows = edition ? Boolean(editionDate || edition.venue || edition.price !== null) : false;
 
   const updateList: UpdateView[] = (updates ?? []).slice(0, 3);
 
@@ -264,38 +263,40 @@ export function HomePage(): React.ReactElement {
                   {String(edition.idx).padStart(2, '0')}–{' '}
                   {edition.name || edition.album || `Edition ${String(edition.idx).padStart(2, '0')}`}
                 </h2>
-                <p className="edition-sub" data-rv="up" style={revealDelay(105)}>
-                  {editionSub}
-                </p>
-                <dl className="edition-dl" data-rv="up" style={revealDelay(150)}>
-                  <div>
-                    <dt>Date</dt>
-                    <dd>{longDate(edition.date)}</dd>
-                  </div>
-                  <div>
-                    <dt>Where</dt>
-                    <dd>{edition.venue || 'Venue to be announced'}</dd>
-                  </div>
-                  <div>
-                    <dt>Ticket</dt>
-                    <dd>
-                      {edition.price !== null
-                        ? naira(edition.price)
-                        : edition.kind === 'virtual'
-                          ? 'Free'
-                          : 'Price to be announced'}
-                    </dd>
-                  </div>
-                </dl>
-                <div className="edition-cta" data-rv="up" style={revealDelay(240)}>
-                  {edition.tix_africa_url ? (
+                {editionSub ? (
+                  <p className="edition-sub" data-rv="up" style={revealDelay(105)}>
+                    {editionSub}
+                  </p>
+                ) : null}
+                {hasEditionRows ? (
+                  <dl className="edition-dl" data-rv="up" style={revealDelay(150)}>
+                    {editionDate ? (
+                      <div>
+                        <dt>Date</dt>
+                        <dd>{editionDate}</dd>
+                      </div>
+                    ) : null}
+                    {edition.venue ? (
+                      <div>
+                        <dt>Where</dt>
+                        <dd>{edition.venue}</dd>
+                      </div>
+                    ) : null}
+                    {edition.price !== null ? (
+                      <div>
+                        <dt>Ticket</dt>
+                        <dd>{naira(edition.price)}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : null}
+                {edition.tix_africa_url ? (
+                  <div className="edition-cta" data-rv="up" style={revealDelay(240)}>
                     <a className="cta cta-solid" href={edition.tix_africa_url} target="_blank" rel="noopener noreferrer">
                       Get tickets
                     </a>
-                  ) : (
-                    <span className="cta cta-solid cta-disabled">Tickets coming soon</span>
-                  )}
-                </div>
+                  </div>
+                ) : null}
               </div>
             </div>
           ) : (

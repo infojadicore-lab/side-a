@@ -6,10 +6,10 @@ import { metaPhotos, photoSrc } from '../../lib/content.js';
 
 const LIMIT = 5;
 
-function longDate(s: string | null): string {
-  if (!s) return 'Date to be announced';
+function longDate(s: string | null): string | null {
+  if (!s) return null;
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  if (Number.isNaN(d.getTime())) return null;
   return d
     .toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
     .replace(',', '');

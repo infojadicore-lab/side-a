@@ -629,7 +629,7 @@ export function EditionsManager(): React.ReactElement {
                     e.capacity !== null
                       ? `${e.spots_sold}/${e.capacity} sold (left ${e.spotsLeft ?? 0})`
                       : `${e.spots_sold} sold`,
-                    e.date ? new Date(e.date).toLocaleDateString() : 'Date to be announced',
+                    e.date ? new Date(e.date).toLocaleDateString() : null,
                   ]
                     .filter(Boolean)
                     .join(' · ');

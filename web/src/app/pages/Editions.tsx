@@ -15,19 +15,21 @@ const SEAT_WAVE = [
   24, 25, 34, 23, 24, 12,
 ];
 
-function longDate(s: string | null): string {
-  if (!s) return 'Date to be announced';
+// Return null instead of invented copy when a field is empty, so the page
+// only renders values that exist in the database.
+function longDate(s: string | null): string | null {
+  if (!s) return null;
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
-function editionSub(e: Edition): string {
+function editionSub(e: Edition): string | null {
   const album = e.album?.trim();
   const artist = e.artist?.trim();
   if (album && artist && artist !== 'Various artists') return `${album} by ${artist}`;
   if (album) return album;
-  return 'A Nigerian RnB listening brunch.';
+  return null;
 }
 
 function SeatWave({ sold, capacity }: { sold: number; capacity: number }): React.ReactElement {
@@ -290,11 +292,17 @@ export function EditionsPage(): React.ReactElement {
   }
 
   const sold = next.capacity !== null && next.spotsLeft !== null ? next.capacity - next.spotsLeft : null;
+  const dateLabel = longDate(next.date);
+  const sub = editionSub(next);
   const address = metaText(next.meta, 'address');
   const landmark = metaText(next.meta, 'landmark');
   const directionsUrl = metaText(next.meta, 'directionsUrl');
   const mapUrl = metaText(next.meta, 'mapUrl');
   const hasVenueDetails = Boolean(address || landmark || directionsUrl || mapUrl);
+  const hasRows = Boolean(dateLabel || next.venue || next.price !== null);
+  const seatsLabel =
+    next.capacity !== null && next.spotsLeft !== null ? `${next.spotsLeft} of ${next.capacity} seats left` : null;
+  const hasTicketBar = Boolean(seatsLabel || next.tix_africa_url);
 
   return (
     <>
@@ -307,58 +315,54 @@ export function EditionsPage(): React.ReactElement {
             <h1 id="ed-title" className="ed-title" data-rv="up" style={revealDelay(290)}>
               {String(next.idx).padStart(2, '0')}– {next.name || next.album || `Edition ${String(next.idx).padStart(2, '0')}`}
             </h1>
-            <p className="ed-sub" data-rv="up" style={revealDelay(360)}>
-              {editionSub(next)}
-            </p>
+            {sub ? (
+              <p className="ed-sub" data-rv="up" style={revealDelay(360)}>
+                {sub}
+              </p>
+            ) : null}
           </div>
 
-          <dl className="ed-rows">
-            <div data-rv="up" style={revealDelay(430)}>
-              <dt>Date</dt>
-              <dd>{longDate(next.date)}</dd>
-            </div>
-            <div data-rv="up" style={revealDelay(500)}>
-              <dt>Where</dt>
-              <dd>{next.venue || 'Venue to be announced'}</dd>
-            </div>
-            <div data-rv="up" style={revealDelay(570)}>
-              <dt>Ticket</dt>
-              <dd>
-                {next.price !== null
-                  ? naira(next.price)
-                  : next.kind === 'virtual'
-                    ? 'Free'
-                    : 'Price to be announced'}
-              </dd>
-            </div>
-            <div data-rv="up" style={revealDelay(640)}>
-              <dt>Album</dt>
-              <dd>Revealed in the room</dd>
-            </div>
-          </dl>
-
-          <div className="ed-ticket-bar" data-rv="up" style={revealDelay(720)}>
-            <div className="ed-ticket-meta">
-              <span>
-                {next.capacity !== null && next.spotsLeft !== null
-                  ? `${next.spotsLeft} of ${next.capacity} seats left`
-                  : 'Seats to be announced'}
-              </span>
-              <span>Sold on Tix Africa</span>
-            </div>
-            <div className="ed-ticket-row">
-              {sold !== null && next.capacity !== null ? (
-                <SeatWave sold={sold} capacity={next.capacity} />
+          {hasRows ? (
+            <dl className="ed-rows">
+              {dateLabel ? (
+                <div data-rv="up" style={revealDelay(430)}>
+                  <dt>Date</dt>
+                  <dd>{dateLabel}</dd>
+                </div>
               ) : null}
-              {next.tix_africa_url ? (
-                <a className="cta cta-solid" href={next.tix_africa_url} target="_blank" rel="noopener noreferrer">
-                  Get tickets
-                </a>
-              ) : (
-                <span className="cta cta-solid cta-disabled">Tickets soon</span>
-              )}
+              {next.venue ? (
+                <div data-rv="up" style={revealDelay(500)}>
+                  <dt>Where</dt>
+                  <dd>{next.venue}</dd>
+                </div>
+              ) : null}
+              {next.price !== null ? (
+                <div data-rv="up" style={revealDelay(570)}>
+                  <dt>Ticket</dt>
+                  <dd>{naira(next.price)}</dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
+
+          {hasTicketBar ? (
+            <div className="ed-ticket-bar" data-rv="up" style={revealDelay(720)}>
+              <div className="ed-ticket-meta">
+                {seatsLabel ? <span>{seatsLabel}</span> : null}
+                {next.tix_africa_url ? <span>Sold on Tix Africa</span> : null}
+              </div>
+              <div className="ed-ticket-row">
+                {sold !== null && next.capacity !== null ? (
+                  <SeatWave sold={sold} capacity={next.capacity} />
+                ) : null}
+                {next.tix_africa_url ? (
+                  <a className="cta cta-solid" href={next.tix_africa_url} target="_blank" rel="noopener noreferrer">
+                    Get tickets
+                  </a>
+                ) : null}
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
 
         <div className="ed-hero-media" data-rv="wipe">
@@ -483,17 +487,23 @@ export function EditionsPage(): React.ReactElement {
               Coming up next.
             </h2>
             <div className="ed-next-grid">
-              {more.map((e, i) => (
-                <article key={e.id} className="ed-next-card" data-rv="up" style={revealDelay(90 + i * 90)}>
-                  <span className="ed-next-tag">
-                    Edition {e.idx}, {e.kind === 'virtual' ? 'online' : 'in person'}
-                  </span>
-                  <h3>{e.name || e.album || `Edition ${String(e.idx).padStart(2, '0')}`}</h3>
-                  <p>
-                    {longDate(e.date)}. {e.kind === 'virtual' ? 'Free on X Spaces.' : 'Tickets coming soon.'}
-                  </p>
-                </article>
-              ))}
+              {more.map((e, i) => {
+                const details = [longDate(e.date), e.venue, e.price !== null ? naira(e.price) : null].filter(Boolean);
+                return (
+                  <article key={e.id} className="ed-next-card" data-rv="up" style={revealDelay(90 + i * 90)}>
+                    <span className="ed-next-tag">
+                      Edition {e.idx}, {e.kind === 'virtual' ? 'online' : 'in person'}
+                    </span>
+                    <h3>{e.name || e.album || `Edition ${String(e.idx).padStart(2, '0')}`}</h3>
+                    {details.length > 0 ? <p>{details.join(' · ')}</p> : null}
+                    {e.tix_africa_url ? (
+                      <a className="link-arrow" href={e.tix_africa_url} target="_blank" rel="noopener noreferrer">
+                        Get tickets <Arrow />
+                      </a>
+                    ) : null}
+                  </article>
+                );
+              })}
             </div>
           </div>
         </section>

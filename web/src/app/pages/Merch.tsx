@@ -5,10 +5,10 @@ import { naira } from '../../lib/format.js';
 import { useCart } from '../cart.js';
 import { revealDelay } from '../reveal.js';
 
-function longDate(s: string | null): string {
-  if (!s) return 'Date to be announced';
+function longDate(s: string | null): string | null {
+  if (!s) return null;
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return 'Date to be announced';
+  if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
 }
 
