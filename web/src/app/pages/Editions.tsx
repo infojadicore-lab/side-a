@@ -299,6 +299,7 @@ export function EditionsPage(): React.ReactElement {
   const landmark = metaText(next.meta, 'landmark');
   const directionsUrl = metaText(next.meta, 'directionsUrl');
   const mapUrl = metaText(next.meta, 'mapUrl');
+  const flyer = metaText(next.meta, 'flyer');
   const hasVenueDetails = Boolean(address || landmark || directionsUrl || mapUrl);
   const hasRows = Boolean(dateLabel || next.venue || next.price !== null);
   const seatsLabel =
@@ -367,24 +368,34 @@ export function EditionsPage(): React.ReactElement {
         </div>
 
         <div className="ed-hero-media" data-rv="wipe">
-          <video
-            className="ed-hero-video"
-            src={HERO_VIDEO}
-            poster={HERO_POSTER}
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="auto"
-            aria-label="A guest listening on headphones with her eyes closed"
-          />
-          <span className="ed-hero-scrim" aria-hidden="true" />
-          <Link className="ed-recap" to="/editions/past">
-            <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 4v16l14-8z" fill="currentColor" />
-            </svg>
-            Watch the recap
-          </Link>
+          {flyer ? (
+            <img
+              className="ed-hero-flyer"
+              src={photoSrc(flyer)}
+              alt={`Flyer for ${next.name || `edition ${next.idx}`}`}
+            />
+          ) : (
+            <>
+              <video
+                className="ed-hero-video"
+                src={HERO_VIDEO}
+                poster={HERO_POSTER}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="auto"
+                aria-label="A guest listening on headphones with her eyes closed"
+              />
+              <span className="ed-hero-scrim" aria-hidden="true" />
+              <Link className="ed-recap" to="/editions/past">
+                <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 4v16l14-8z" fill="currentColor" />
+                </svg>
+                Watch the recap
+              </Link>
+            </>
+          )}
         </div>
       </section>
 

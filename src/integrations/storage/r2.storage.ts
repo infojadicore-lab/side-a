@@ -66,6 +66,20 @@ export function editionPhotoKey(editionId: string, contentType: string): string 
   return `editions/${editionId}/${randomUUID()}.${ext}`;
 }
 
+export function editionFlyerKey(editionId: string, contentType: string): string {
+  const ext = imageExtension(contentType);
+  if (!ext) throw new Error(`Unsupported image type: ${contentType}`);
+  return `editions/${editionId}/flyer-${randomUUID()}.${ext}`;
+}
+
+// Album covers for edition song picks. Covers are uploaded before the pick is
+// saved, so the key is not tied to an edition or pick id yet.
+export function editionPickCoverKey(contentType: string): string {
+  const ext = imageExtension(contentType);
+  if (!ext) throw new Error(`Unsupported image type: ${contentType}`);
+  return `edition-picks/${randomUUID()}.${ext}`;
+}
+
 const MISSING_CODES = new Set(['NoSuchKey', 'NotFound', 'NoSuchBucket']);
 
 function isMissing(error: unknown): boolean {

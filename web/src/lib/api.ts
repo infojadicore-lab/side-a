@@ -28,7 +28,7 @@ function needsAuth(path: string, opts?: { auth?: boolean }): boolean {
 
 export async function api<T>(path: string, opts?: RequestInit & { auth?: boolean }): Promise<ApiResult<T>> {
   const headers: Record<string, string> = {};
-  if (opts?.body) headers['Content-Type'] = 'application/json';
+  if (typeof opts?.body === 'string') headers['Content-Type'] = 'application/json';
   if (needsAuth(path, opts)) Object.assign(headers, authHeaders());
   const res = await fetch(path, { ...opts, headers: { ...headers, ...(opts?.headers ?? {}) } });
   const body = (await res.json()) as T;

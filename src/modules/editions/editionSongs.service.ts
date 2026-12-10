@@ -1,4 +1,5 @@
 import { sql } from '../../db/index.js';
+import { removePickCover } from './editionSongs.upload.js';
 
 export type EditionSongRow = {
   id: string;
@@ -8,6 +9,7 @@ export type EditionSongRow = {
   artist: string;
   note: string | null;
   link: string | null;
+  cover_url: string | null;
   author_name: string;
   author_google_id: string | null;
   status: string;
@@ -37,7 +39,7 @@ function appError(statusCode: number, message: string): Error & { statusCode: nu
 }
 
 const SONG_COLUMNS = sql`
-  id, edition_id, board, title, artist, note, link, author_name, author_google_id,
+  id, edition_id, board, title, artist, note, link, cover_url, author_name, author_google_id,
   status, upvotes, downvotes, score, created_at
 `;
 
@@ -78,6 +80,7 @@ export async function createEditionSong(input: {
   artist: string;
   note?: string | null;
   link?: string | null;
+  coverUrl?: string | null;
   authorName: string;
   authorGoogleId?: string | null;
 }): Promise<EditionSongRow> {
@@ -108,11 +111,12 @@ export async function createEditionSong(input: {
     }
     const rows = await tx<EditionSongRow[]>`
       insert into edition_songs (
-        edition_id, board, title, artist, note, link, author_name, author_google_id
+        edition_id, board, title, artist, note, link, cover_url, author_name, author_google_id
       )
       values (
         ${input.editionId}, ${input.board}, ${input.title}, ${input.artist},
-        ${input.note ?? null}, ${input.link ?? null}, ${input.authorName}, ${input.authorGoogleId ?? null}
+        ${input.note ?? null}, ${input.link ?? null}, ${input.coverUrl ?? null},
+        ${input.authorName}, ${input.authorGoogleId ?? null}
       )
       returning ${SONG_COLUMNS}
     `;
@@ -166,6 +170,7 @@ export async function updateEditionSong(
     artist?: string | undefined;
     note?: string | null | undefined;
     link?: string | null | undefined;
+    cover_url?: string | null | undefined;
     status?: 'published' | 'hidden' | undefined;
   },
 ): Promise<EditionSongRow> {
@@ -175,6 +180,7 @@ export async function updateEditionSong(
         artist = coalesce(${fields.artist ?? null}, artist),
         note = case when ${fields.note === undefined} then note else ${fields.note ?? null} end,
         link = case when ${fields.link === undefined} then link else ${fields.link ?? null} end,
+        cover_url = case when ${fields.cover_url === undefined} then cover_url else ${fields.cover_url ?? null} end,
         status = coalesce(${fields.status ?? null}, status)
     where id = ${songId}
     returning ${SONG_COLUMNS}
@@ -184,6 +190,9 @@ export async function updateEditionSong(
 }
 
 export async function deleteEditionSong(songId: string): Promise<void> {
-  const rows = await sql`delete from edition_songs where id = ${songId} returning id`;
+  const rows = await sql<{ cover_url: string | null }[]>`
+    delete from edition_songs where id = ${songId} returning cover_url
+  `;
   if (rows.length === 0) throw appError(404, 'Song not found');
+  await removePickCover((rows[0] as { cover_url: string | null }).cover_url);
 }

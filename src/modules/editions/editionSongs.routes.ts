@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireGoogleUser } from '../../plugins/googleAuth.js';
 import { createEditionSong, listEditionSongs, voteEditionSong } from './editionSongs.service.js';
 import { createEditionSongSchema, editionSongVoteSchema } from './editionSongs.schema.js';
+import { savePickCover } from './editionSongs.upload.js';
 
 const idSchema = z.string().uuid();
 
@@ -43,6 +44,7 @@ export async function editionSongRoutes(app: FastifyInstance): Promise<void> {
           artist: parsed.data.artist,
           note: parsed.data.note ?? null,
           link: parsed.data.link ?? null,
+          coverUrl: parsed.data.cover_url ?? null,
           authorName: author.slice(0, 60),
           authorGoogleId: user.googleId,
         });
@@ -50,6 +52,20 @@ export async function editionSongRoutes(app: FastifyInstance): Promise<void> {
       } catch (e) {
         return replyError(reply, e);
       }
+    },
+  );
+
+  // Cover art upload for attendees. Returns an object key the create call can
+  // store as `cover_url`.
+  app.post(
+    '/edition-picks/cover',
+    { preHandler: [requireGoogleUser] },
+    async (request, reply) => {
+      const result = await savePickCover(request);
+      if ('statusCode' in result) {
+        return reply.status(result.statusCode).send({ error: 'ValidationError', message: result.message });
+      }
+      return { key: result.key };
     },
   );
 

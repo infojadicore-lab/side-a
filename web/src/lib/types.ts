@@ -40,6 +40,7 @@ export interface EditionSong {
   artist: string;
   note: string | null;
   link: string | null;
+  cover_url: string | null;
   author_name: string;
   author_google_id: string | null;
   status: string;

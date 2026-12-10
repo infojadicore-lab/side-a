@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, authHeaders } from '../../lib/api.js';
 import type { Edition, EditionsPage, EditionSong, EditionSongsPayload } from '../../lib/types.js';
@@ -26,6 +26,7 @@ interface EditionForm {
   directionsUrl: string;
   mapUrl: string;
   photos: string;
+  flyer: string;
   meta: string;
 }
 
@@ -35,6 +36,7 @@ interface AdminPick {
   artist: string;
   note: string;
   link: string;
+  cover: string;
 }
 
 const EMPTY_FORM: EditionForm = {
@@ -56,6 +58,7 @@ const EMPTY_FORM: EditionForm = {
   directionsUrl: '',
   mapUrl: '',
   photos: '',
+  flyer: '',
   meta: '',
 };
 
@@ -100,6 +103,10 @@ export function EditionsManager(): React.ReactElement {
   const [removedPickIds, setRemovedPickIds] = useState<string[]>([]);
   const [picksMsg, setPicksMsg] = useState('');
   const [picksBusy, setPicksBusy] = useState(false);
+  const [flyerBusy, setFlyerBusy] = useState(false);
+  const [coverBusy, setCoverBusy] = useState<string | null>(null);
+  const flyerInput = useRef<HTMLInputElement>(null);
+  const pickInputs = useRef<Record<number, HTMLInputElement | null>>({});
 
   const load = useCallback((p: number) => {
     // Admin list includes drafts. The public list hides them, so it cannot be
@@ -145,7 +152,7 @@ export function EditionsManager(): React.ReactElement {
       return;
     }
     setPicksMsg('');
-    setAdminPicks((rows) => [...rows, { id: null, title: '', artist: '', note: '', link: '' }]);
+    setAdminPicks((rows) => [...rows, { id: null, title: '', artist: '', note: '', link: '', cover: '' }]);
   };
 
   const removePickRow = (index: number): void => {
@@ -176,6 +183,7 @@ export function EditionsManager(): React.ReactElement {
           artist: song.artist,
           note: song.note ?? '',
           link: song.link ?? '',
+          cover: song.cover_url ?? '',
         })),
       );
       setPublicPicks(res.body.public);
@@ -198,6 +206,7 @@ export function EditionsManager(): React.ReactElement {
         artist: pick.artist.trim(),
         note: pick.note.trim() || null,
         link: pick.link.trim() || null,
+        cover_url: pick.cover.trim() || null,
       });
       const res = pick.id
         ? await api(`/api/admin/edition-songs/${pick.id}`, { method: 'PATCH', body })
@@ -247,6 +256,65 @@ export function EditionsManager(): React.ReactElement {
       .finally(() => setPicksBusy(false));
   };
 
+  const uploadFlyer = (file: File | undefined): void => {
+    if (!file || flyerBusy || !editId) return;
+    setFlyerBusy(true);
+    setMsg('');
+    const body = new FormData();
+    body.append('file', file);
+    void api<{ flyer?: string; message?: string }>(`/api/admin/editions/${editId}/flyer`, { method: 'POST', body })
+      .then((res) => {
+        if (!res.ok) {
+          setMsg(res.body.message ?? 'Could not upload the flyer.');
+          return;
+        }
+        setForm((f) => ({ ...f, flyer: res.body.flyer ?? '' }));
+        setMsg('Flyer saved. It replaces the video placeholder on the Editions page.');
+      })
+      .catch(() => setMsg('Could not upload the flyer.'))
+      .finally(() => setFlyerBusy(false));
+  };
+
+  const removeFlyer = (): void => {
+    if (flyerBusy) return;
+    if (!editId) {
+      setForm((f) => ({ ...f, flyer: '' }));
+      return;
+    }
+    setFlyerBusy(true);
+    void api(`/api/admin/editions/${editId}/flyer`, { method: 'DELETE' })
+      .then((res) => {
+        if (!res.ok) {
+          setMsg('Could not remove the flyer.');
+          return;
+        }
+        setForm((f) => ({ ...f, flyer: '' }));
+        setMsg('Flyer removed. The video placeholder is back.');
+      })
+      .catch(() => setMsg('Could not remove the flyer.'))
+      .finally(() => setFlyerBusy(false));
+  };
+
+  const uploadPickCover = (index: number, file: File | undefined): void => {
+    if (!file || coverBusy) return;
+    setCoverBusy(`pick-${index}`);
+    setPicksMsg('');
+    const body = new FormData();
+    body.append('file', file);
+    void api<{ key?: string; message?: string }>('/api/admin/edition-picks/cover', { method: 'POST', body })
+      .then((res) => {
+        if (!res.ok) {
+          setPicksMsg(res.body.message ?? 'Could not upload that cover.');
+          return;
+        }
+        setAdminPicks((rows) =>
+          rows.map((row, i) => (i === index ? { ...row, cover: res.body.key ?? '' } : row)),
+        );
+      })
+      .catch(() => setPicksMsg('Could not upload that cover.'))
+      .finally(() => setCoverBusy(null));
+  };
+
   const submit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
     if (saving) return;
@@ -265,6 +333,7 @@ export function EditionsManager(): React.ReactElement {
       if (trimmed) meta![key] = trimmed;
       else delete meta![key];
     };
+    setOrDelete('flyer', form.flyer);
     setOrDelete('address', form.address);
     setOrDelete('landmark', form.landmark);
     setOrDelete('directionsUrl', form.directionsUrl);
@@ -391,11 +460,12 @@ export function EditionsManager(): React.ReactElement {
       directionsUrl: metaString(ed.meta, 'directionsUrl'),
       mapUrl: metaString(ed.meta, 'mapUrl'),
       photos: metaList(ed.meta, 'photos'),
+      flyer: metaString(ed.meta, 'flyer'),
       meta: ed.meta
         ? JSON.stringify(
             Object.fromEntries(
               Object.entries(ed.meta).filter(
-                ([key]) => !['address', 'landmark', 'directionsUrl', 'mapUrl', 'photos'].includes(key),
+                ([key]) => !['address', 'landmark', 'directionsUrl', 'mapUrl', 'photos', 'flyer'].includes(key),
               ),
             ),
           )
@@ -776,6 +846,53 @@ export function EditionsManager(): React.ReactElement {
             />
           </div>
 
+          <div className="admin-flyer">
+            <div>
+              <p className="panel-label" style={{ margin: 0 }}>Edition flyer</p>
+              <p className="hint">
+                Optional. When a flyer is set, it replaces the recap video on the Editions page. Without one the
+                video loop plays.
+              </p>
+            </div>
+            <div className="admin-cover-row">
+              <input
+                value={form.flyer}
+                onChange={(e) => set('flyer', e.target.value)}
+                placeholder="Paste a flyer image link"
+                aria-label="Edition flyer link"
+              />
+              <button
+                type="button"
+                className="admin-cover-btn"
+                onClick={() => flyerInput.current?.click()}
+                disabled={!editId || flyerBusy}
+              >
+                {flyerBusy ? 'Uploading…' : 'Upload'}
+              </button>
+              <input
+                ref={flyerInput}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                hidden
+                onChange={(e) => {
+                  uploadFlyer(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+            {form.flyer ? (
+              <div className="admin-cover-preview">
+                <img src={photoSrc(form.flyer)} alt="Edition flyer preview" />
+                <button type="button" onClick={removeFlyer} disabled={flyerBusy}>
+                  Remove flyer
+                </button>
+              </div>
+            ) : null}
+            {!editId ? (
+              <p className="admin-flyer-note">Save the edition first to upload a file, or paste a link now.</p>
+            ) : null}
+          </div>
+
           <div className="admin-picks">
             <div className="admin-picks-head">
               <div>
@@ -841,6 +958,45 @@ export function EditionsManager(): React.ReactElement {
                       onChange={(e) => setPick(index, 'link', e.target.value)}
                       placeholder="https://open.spotify.com/..."
                     />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`pick-cover-${index}`}>Album cover (optional)</label>
+                    <div className="admin-cover-row">
+                      <input
+                        id={`pick-cover-${index}`}
+                        value={pick.cover}
+                        onChange={(e) => setPick(index, 'cover', e.target.value)}
+                        placeholder="Paste an image link"
+                      />
+                      <button
+                        type="button"
+                        className="admin-cover-btn"
+                        onClick={() => pickInputs.current[index]?.click()}
+                        disabled={coverBusy === `pick-${index}`}
+                      >
+                        {coverBusy === `pick-${index}` ? 'Uploading…' : 'Upload'}
+                      </button>
+                      <input
+                        ref={(el) => {
+                          pickInputs.current[index] = el;
+                        }}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                        hidden
+                        onChange={(e) => {
+                          uploadPickCover(index, e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                    {pick.cover ? (
+                      <div className="admin-cover-preview">
+                        <img src={photoSrc(pick.cover)} alt="" />
+                        <button type="button" onClick={() => setPick(index, 'cover', '')}>
+                          Remove cover
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               ))

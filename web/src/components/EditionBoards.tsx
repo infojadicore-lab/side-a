@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, get } from '../lib/api.js';
+import { photoSrc } from '../lib/content.js';
 import type { EditionSong, EditionSongsPayload } from '../lib/types.js';
 import { SignInButton, readToken, useSignedIn } from './SignInButton.js';
 import { Spinner } from './Spinner.js';
@@ -19,6 +20,10 @@ function sortSongs(songs: EditionSong[]): EditionSong[] {
 
 function sortPayload(payload: EditionSongsPayload): EditionSongsPayload {
   return { ...payload, admin: sortSongs(payload.admin), public: sortSongs(payload.public) };
+}
+
+function scoreLabel(score: number): string {
+  return `${score > 0 ? '+' : ''}${score} pts`;
 }
 
 function ArrowUp(): React.ReactElement {
@@ -45,6 +50,14 @@ function PlusIcon(): React.ReactElement {
   );
 }
 
+function Chevron({ direction }: { direction: 'left' | 'right' }): React.ReactElement {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={direction === 'left' ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
+    </svg>
+  );
+}
+
 function CloseIcon(): React.ReactElement {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -53,72 +66,12 @@ function CloseIcon(): React.ReactElement {
   );
 }
 
-function PickCard({
-  song,
-  index,
-  voting,
-  onVote,
-}: {
-  song: EditionSong;
-  index: number;
-  voting: boolean;
-  onVote: (song: EditionSong, direction: 'up' | 'down') => void;
-}): React.ReactElement {
-  const tone = index % 4;
+function UploadIcon(): React.ReactElement {
   return (
-    <article className="pick-card">
-      <div className={`pick-art pick-art-${tone}`} aria-hidden="true">
-        <span className="pick-art-mark">{song.title.slice(0, 1).toUpperCase()}</span>
-        <span className="pick-art-index">{String(index + 1).padStart(2, '0')}</span>
-        <span className="pick-art-glow" />
-      </div>
-      <div className="pick-body">
-        <div className="pick-topline">
-          <span className="pick-source">{song.board === 'admin' ? 'Side A' : 'From the room'}</span>
-          <span className="pick-score">{song.score > 0 ? `+${song.score}` : song.score} pts</span>
-        </div>
-        <h3 className="pick-title">{song.title}</h3>
-        <p className="pick-artist">{song.artist}</p>
-        {song.note ? <p className="pick-note">&ldquo;{song.note}&rdquo;</p> : null}
-        <div className="pick-foot">
-          <span className="pick-author">
-            <span className="pick-avatar" aria-hidden="true">
-              {initials(song.author_name)}
-            </span>
-            <span>{song.author_name}</span>
-          </span>
-          <span className="pick-votes">
-            <button
-              type="button"
-              className="pick-vote up"
-              aria-label={`Upvote ${song.title}. ${song.upvotes} upvotes`}
-              aria-pressed={false}
-              disabled={voting}
-              onClick={() => onVote(song, 'up')}
-            >
-              <ArrowUp />
-              <span>{song.upvotes}</span>
-            </button>
-            <button
-              type="button"
-              className="pick-vote down"
-              aria-label={`Downvote ${song.title}. ${song.downvotes} downvotes`}
-              aria-pressed={false}
-              disabled={voting}
-              onClick={() => onVote(song, 'down')}
-            >
-              <ArrowDown />
-              <span>{song.downvotes}</span>
-            </button>
-          </span>
-        </div>
-        {song.link ? (
-          <a className="pick-link" href={song.link} target="_blank" rel="noopener noreferrer">
-            Listen to this pick <span aria-hidden="true">↗</span>
-          </a>
-        ) : null}
-      </div>
-    </article>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 16V4M7 9l5-5 5 5" />
+      <path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" />
+    </svg>
   );
 }
 
@@ -140,11 +93,14 @@ function AddPickModal({
   const [artist, setArtist] = useState('');
   const [note, setNote] = useState('');
   const [link, setLink] = useState('');
+  const [cover, setCover] = useState('');
+  const [coverBusy, setCoverBusy] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [needsAuth, setNeedsAuth] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -184,6 +140,36 @@ function AddPickModal({
 
   if (!open) return null;
 
+  const uploadCover = (file: File | undefined): void => {
+    if (!file || coverBusy) return;
+    if (!readToken()) {
+      setNeedsAuth(true);
+      setError('Sign in to upload a cover.');
+      return;
+    }
+    setCoverBusy(true);
+    setError('');
+    const body = new FormData();
+    body.append('file', file);
+    void api<{ key: string; message?: string }>('/api/edition-picks/cover', {
+      method: 'POST',
+      auth: true,
+      body,
+    })
+      .then((res) => {
+        if (!res.ok) {
+          setError(res.body.message ?? 'Could not upload that image.');
+          return;
+        }
+        setCover(res.body.key);
+      })
+      .catch(() => setError('Could not upload that image. Try again.'))
+      .finally(() => {
+        setCoverBusy(false);
+        if (fileRef.current) fileRef.current.value = '';
+      });
+  };
+
   const submit = (event: React.FormEvent): void => {
     event.preventDefault();
     if (sending) return;
@@ -207,6 +193,7 @@ function AddPickModal({
           artist: artist.trim(),
           note: note.trim() || null,
           link: link.trim() || null,
+          cover_url: cover.trim() || null,
         }),
       },
     )
@@ -225,6 +212,7 @@ function AddPickModal({
         setArtist('');
         setNote('');
         setLink('');
+        setCover('');
         onClose();
       })
       .catch(() => setError('Could not add that pick. Try again.'))
@@ -286,6 +274,43 @@ function AddPickModal({
                 rows={3}
               />
             </label>
+            <div className="pick-field">
+              <span>Album cover <em>Optional</em></span>
+              <div className="pick-cover-row">
+                <input
+                  value={cover}
+                  maxLength={500}
+                  onChange={(e) => setCover(e.target.value)}
+                  placeholder="Paste an image link"
+                  autoComplete="off"
+                  aria-label="Album cover link"
+                />
+                <button
+                  type="button"
+                  className="pick-cover-upload"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={coverBusy}
+                  aria-busy={coverBusy}
+                >
+                  {coverBusy ? <Spinner /> : <UploadIcon />} {coverBusy ? 'Uploading…' : 'Upload'}
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                  hidden
+                  onChange={(e) => uploadCover(e.target.files?.[0])}
+                />
+              </div>
+              {cover ? (
+                <div className="pick-cover-preview">
+                  <img src={photoSrc(cover)} alt="" />
+                  <button type="button" onClick={() => setCover('')}>
+                    Remove cover
+                  </button>
+                </div>
+              ) : null}
+            </div>
             <label className="pick-field">
               <span>Listening link <em>Optional</em></span>
               <input
@@ -319,6 +344,63 @@ function AddPickModal({
   );
 }
 
+function PickFlowCard({
+  song,
+  index,
+  offset,
+  isAdmin,
+  onSelect,
+}: {
+  song: EditionSong;
+  index: number;
+  offset: number;
+  isAdmin: boolean;
+  onSelect: () => void;
+}): React.ReactElement {
+  const abs = Math.abs(offset);
+  const visible = abs <= 2;
+  return (
+    <button
+      type="button"
+      className={`pick-flow-card${isAdmin ? ' is-admin' : ''}`}
+      aria-label={`${song.title} by ${song.artist}`}
+      aria-current={offset === 0}
+      tabIndex={offset === 0 ? 0 : -1}
+      onClick={onSelect}
+      style={{
+        display: visible ? 'flex' : 'none',
+        transform: `translateX(${offset * 52}%) scale(${1 - abs * 0.12}) rotateY(${offset * -15}deg) translateZ(${-abs * 70}px)`,
+        zIndex: 10 - abs,
+        opacity: visible ? 1 - abs * 0.22 : 0,
+        filter: abs === 2 ? 'blur(1px)' : 'none',
+        pointerEvents: visible ? 'auto' : 'none',
+      }}
+    >
+      <span className={`pick-art art-${index % 4}${song.cover_url ? ' has-cover' : ''}`}>
+        {song.cover_url ? (
+          <img className="pick-art-img" src={photoSrc(song.cover_url)} alt="" loading="lazy" />
+        ) : (
+          <span className="pick-art-mark">{song.title.slice(0, 1).toUpperCase()}</span>
+        )}
+        <span className="pick-art-index">{String(index + 1).padStart(2, '0')}</span>
+      </span>
+      <span className="pick-flow-body">
+        <span className="pick-source">{isAdmin ? 'Side A' : 'From the room'}</span>
+        <strong className="pick-flow-title">{song.title}</strong>
+        <span className="pick-flow-artist">{song.artist}</span>
+        {song.note ? <span className="pick-flow-note">“{song.note}”</span> : null}
+        <span className="pick-flow-foot">
+          <span className="pick-author">
+            <span className="pick-avatar" aria-hidden="true">{initials(song.author_name)}</span>
+            <span>{song.author_name}</span>
+          </span>
+          <span className="pick-score">{scoreLabel(song.score)}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
 function BoardColumn({
   kind,
   songs,
@@ -337,7 +419,21 @@ function BoardColumn({
   onAdd: () => void;
 }): React.ReactElement {
   const isAdmin = kind === 'admin';
+  const [index, setIndex] = useState(0);
+  const dragX = useRef<number | null>(null);
+  const dragMoved = useRef(false);
   const full = songs.length >= cap;
+
+  useEffect(() => {
+    setIndex((current) => (songs.length === 0 ? 0 : Math.min(current, songs.length - 1)));
+  }, [songs.length]);
+
+  const current = songs[Math.min(index, songs.length - 1)] ?? null;
+  const step = (direction: 1 | -1): void => {
+    if (songs.length < 2) return;
+    setIndex((i) => (i + direction + songs.length) % songs.length);
+  };
+
   return (
     <section className={`pick-board ${isAdmin ? 'pick-board-admin' : 'pick-board-public'}`} aria-labelledby={`pick-board-${kind}`}>
       <header className="pick-board-head">
@@ -345,10 +441,12 @@ function BoardColumn({
           <p className="pick-board-kicker">{isAdmin ? 'Curated by Side A' : 'Picked by attendees'}</p>
           <h3 id={`pick-board-${kind}`}>{isAdmin ? 'Side A picks' : 'From the room'}</h3>
         </div>
-        <div className="pick-board-count">
-          <strong>{songs.length}</strong>
-          <span>of {cap}</span>
-        </div>
+        {isAdmin ? null : (
+          <div className="pick-board-count">
+            <strong>{songs.length}</strong>
+            <span>of {cap}</span>
+          </div>
+        )}
       </header>
       <p className="pick-board-lede">
         {isAdmin
@@ -356,11 +454,100 @@ function BoardColumn({
           : 'Add what you want on the turntable. Signed-in attendees get one board, ranked by the room.'}
       </p>
       {songs.length > 0 ? (
-        <div className="pick-grid">
-          {songs.map((song, index) => (
-            <PickCard key={song.id} song={song} index={index} voting={votingId === song.id} onVote={onVote} />
-          ))}
-        </div>
+        <>
+          <div
+            className="pick-flow"
+            onPointerDown={(e) => {
+              if (e.pointerType === 'mouse' && e.button !== 0) return;
+              dragX.current = e.clientX;
+              dragMoved.current = false;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (dragX.current === null) return;
+              const dx = e.clientX - dragX.current;
+              if (Math.abs(dx) < 44) return;
+              dragMoved.current = true;
+              step(dx < 0 ? 1 : -1);
+              dragX.current = e.clientX;
+            }}
+            onPointerUp={() => {
+              dragX.current = null;
+            }}
+            onPointerCancel={() => {
+              dragX.current = null;
+            }}
+          >
+            {songs.map((song, i) => (
+              <PickFlowCard
+                key={song.id}
+                song={song}
+                index={i}
+                offset={i - index}
+                isAdmin={isAdmin}
+                onSelect={() => {
+                  if (dragMoved.current) {
+                    dragMoved.current = false;
+                    return;
+                  }
+                  setIndex(i);
+                }}
+              />
+            ))}
+          </div>
+          {current ? (
+            <div className="pick-flow-controls">
+              <button
+                type="button"
+                className="pick-flow-nav"
+                aria-label="Previous pick"
+                onClick={() => step(-1)}
+                disabled={songs.length < 2}
+              >
+                <Chevron direction="left" />
+              </button>
+              <button
+                type="button"
+                className="pick-vote-down"
+                aria-label={`Downvote ${current.title}. ${current.downvotes} downvotes`}
+                onClick={() => onVote(current, 'down')}
+                disabled={votingId === current.id}
+              >
+                <ArrowDown />
+                <span>{current.downvotes}</span>
+              </button>
+              <button
+                type="button"
+                className="pick-vote-up"
+                aria-label={`Upvote ${current.title}. ${current.upvotes} upvotes`}
+                onClick={() => onVote(current, 'up')}
+                disabled={votingId === current.id}
+              >
+                {votingId === current.id ? <Spinner /> : <ArrowUp />}
+                <span>{current.upvotes}</span>
+              </button>
+              <button
+                type="button"
+                className="pick-flow-nav"
+                aria-label="Next pick"
+                onClick={() => step(1)}
+                disabled={songs.length < 2}
+              >
+                <Chevron direction="right" />
+              </button>
+            </div>
+          ) : null}
+          {current ? (
+            <p className="pick-flow-by">
+              Picked by <strong>{current.author_name}</strong>
+            </p>
+          ) : null}
+          {current?.link ? (
+            <a className="pick-flow-link" href={current.link} target="_blank" rel="noopener noreferrer">
+              Listen to this pick <span aria-hidden="true">↗</span>
+            </a>
+          ) : null}
+        </>
       ) : (
         <div className="pick-empty">
           <span className="pick-empty-mark" aria-hidden="true">{isAdmin ? 'A' : '?'}</span>

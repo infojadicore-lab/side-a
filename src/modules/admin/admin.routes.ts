@@ -12,6 +12,7 @@ import {
   createEditionSongSchema,
   updateEditionSongSchema,
 } from '../editions/editionSongs.schema.js';
+import { savePickCover } from '../editions/editionSongs.upload.js';
 import { syncMerchSold } from '../merch/merch.service.js';
 import { syncMerchSchema } from '../merch/merch.schema.js';
 import { pickBoardEntry } from '../recommendations/board.service.js';
@@ -28,6 +29,7 @@ import { createMerchSchema } from '../merch/merch.schema.js';
 import { getSiteSettings, saveSiteSettings } from '../site/site.service.js';
 import { updateSongArtwork } from '../songs/songs.service.js';
 import {
+  editionFlyerKey,
   editionPhotoKey,
   imageExtension,
   isStorageKey,
@@ -56,6 +58,13 @@ function withPhotos(meta: Record<string, unknown>, photos: string[]): Record<str
   const next = { ...meta };
   if (photos.length > 0) next.photos = photos;
   else delete next.photos;
+  return next;
+}
+
+function withFlyer(meta: Record<string, unknown>, flyer: string | null): Record<string, unknown> {
+  const next = { ...meta };
+  if (flyer) next.flyer = flyer;
+  else delete next.flyer;
   return next;
 }
 
@@ -312,6 +321,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         artist: parsed.data.artist,
         note: parsed.data.note ?? null,
         link: parsed.data.link ?? null,
+        coverUrl: parsed.data.cover_url ?? null,
         authorName: 'Side A',
       });
       return reply.status(201).send({ song });
@@ -345,6 +355,77 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const err = e as Error & { statusCode?: number };
       return reply.status(err.statusCode ?? 500).send({ error: err.message });
     }
+  });
+
+  // Event flyer. When an edition has one, the public hero shows the flyer
+  // instead of the recap video placeholder. The key lives in meta.flyer.
+  app.post('/admin/editions/:id/flyer', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!storageConfigured()) {
+      return reply.status(503).send({
+        error: 'StorageNotConfigured',
+        message: 'Set the R2 settings to upload a flyer, or paste a flyer image link.',
+      });
+    }
+    if (!request.isMultipart()) {
+      return reply.status(400).send({ error: 'ValidationError', message: 'Send multipart/form-data with one image.' });
+    }
+    const rows = await sql<{ meta: Record<string, unknown> | null }[]>`select meta from editions where id = ${id}`;
+    if (rows.length === 0) return reply.status(404).send({ error: 'NotFound' });
+    const meta = { ...((rows[0] as { meta: Record<string, unknown> | null }).meta ?? {}) };
+    const previous = typeof meta.flyer === 'string' ? meta.flyer : null;
+
+    try {
+      for await (const part of request.parts()) {
+        if (part.type !== 'file') continue;
+        if (!imageExtension(part.mimetype)) {
+          return reply
+            .status(400)
+            .send({ error: 'ValidationError', message: `Unsupported image type: ${part.mimetype}.` });
+        }
+        const buffer = await part.toBuffer();
+        if (buffer.byteLength === 0) {
+          return reply.status(400).send({ error: 'ValidationError', message: 'That image is empty.' });
+        }
+        const key = editionFlyerKey(id, part.mimetype);
+        await r2Storage.put(key, buffer, part.mimetype);
+        await sql`update editions set meta = ${sql.json(withFlyer(meta, key) as never)} where id = ${id}`;
+        // Replacing a flyer should not leave the old object behind.
+        if (previous && previous !== key && isStorageKey(previous)) {
+          await r2Storage.remove(previous).catch(() => undefined);
+        }
+        return { flyer: key };
+      }
+    } catch (error) {
+      const code = (error as { code?: string }).code ?? '';
+      if (code === 'FST_REQ_FILE_TOO_LARGE') {
+        return reply.status(413).send({ error: 'FileTooLarge', message: 'The flyer must be 10 MB or smaller.' });
+      }
+      request.log.error({ err: error }, 'flyer upload failed');
+      return reply.status(502).send({ error: 'StorageError', message: 'Could not save the flyer. Try again.' });
+    }
+    return reply.status(400).send({ error: 'ValidationError', message: 'No image found in the upload.' });
+  });
+
+  app.delete('/admin/editions/:id/flyer', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const rows = await sql<{ meta: Record<string, unknown> | null }[]>`select meta from editions where id = ${id}`;
+    if (rows.length === 0) return reply.status(404).send({ error: 'NotFound' });
+    const meta = { ...((rows[0] as { meta: Record<string, unknown> | null }).meta ?? {}) };
+    const current = typeof meta.flyer === 'string' ? meta.flyer : null;
+    await sql`update editions set meta = ${sql.json(withFlyer(meta, null) as never)} where id = ${id}`;
+    if (current && isStorageKey(current)) await r2Storage.remove(current).catch(() => undefined);
+    return { flyer: null };
+  });
+
+  // Album cover upload for admin-added Side A picks. The returned key is saved
+  // on the pick when the edition form submits.
+  app.post('/admin/edition-picks/cover', async (request, reply) => {
+    const result = await savePickCover(request);
+    if ('statusCode' in result) {
+      return reply.status(result.statusCode).send({ error: 'ValidationError', message: result.message });
+    }
+    return { key: result.key };
   });
 
   // Edition photos. Files land in R2 and only the object key is stored in
