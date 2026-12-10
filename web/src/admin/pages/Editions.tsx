@@ -767,13 +767,17 @@ export function EditionsManager(): React.ReactElement {
               />
             </div>
             <div className="field">
-              <label htmlFor="ed-map">Map image URL</label>
+              <label htmlFor="ed-map">Map link (optional)</label>
               <input
                 id="ed-map"
                 value={form.mapUrl}
                 onChange={(e) => set('mapUrl', e.target.value)}
-                placeholder="https://..."
+                placeholder="https://www.google.com/maps/..."
               />
+              <p className="hint">
+                Leave blank and the Editions page builds a Google map from the address, or the venue when there is no
+                address. A map image link also works.
+              </p>
             </div>
           </div>
           <div className="field">

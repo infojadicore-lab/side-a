@@ -33,6 +33,44 @@ function editionSub(e: Edition): string | null {
   return null;
 }
 
+// What to search for on the map: the street address when we have one, else the
+// venue name with the city added so the pin lands in Lagos.
+function mapQuery(venue: string | null, address: string | null): string {
+  if (address) return address;
+  const name = venue?.trim() ?? '';
+  if (!name) return '';
+  return /lagos|nigeria/i.test(name) ? name : `${name}, Lagos`;
+}
+
+function isMapImage(url: string): boolean {
+  return /\.(png|jpe?g|webp|avif|gif)(\?|#|$)/i.test(url);
+}
+
+// Google Maps share links need output=embed before they can sit in an iframe.
+// Anything that cannot be framed (short links, other hosts) is left out so the
+// derived venue search is used instead.
+function mapEmbed(url: string): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.endsWith('goo.gl')) return '';
+    if (/(^|\.)google\.[a-z.]+$/i.test(parsed.hostname)) {
+      parsed.searchParams.set('output', 'embed');
+      return parsed.toString();
+    }
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function mapsSearchUrl(query: string): string {
+  return query ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}` : '';
+}
+
+function mapsEmbedUrl(query: string): string {
+  return query ? `https://www.google.com/maps?q=${encodeURIComponent(query)}&output=embed` : '';
+}
+
 function SeatWave({ sold, capacity }: { sold: number; capacity: number }): React.ReactElement {
   const pct = capacity > 0 ? Math.round((sold / capacity) * SEAT_WAVE.length) : 0;
   return (
@@ -300,7 +338,11 @@ export function EditionsPage(): React.ReactElement {
   const directionsUrl = metaText(next.meta, 'directionsUrl');
   const mapUrl = metaText(next.meta, 'mapUrl');
   const flyer = metaText(next.meta, 'flyer');
-  const hasVenueDetails = Boolean(address || landmark || directionsUrl || mapUrl);
+  const mapSearch = mapQuery(next.venue, address);
+  const mapImage = mapUrl && isMapImage(mapUrl) ? mapUrl : '';
+  const mapFrame = mapImage ? '' : (mapUrl ? mapEmbed(mapUrl) : '') || mapsEmbedUrl(mapSearch);
+  const directionsHref = directionsUrl || mapsSearchUrl(mapSearch);
+  const hasVenueDetails = Boolean(address || landmark || directionsHref || mapImage || mapFrame);
   const hasRows = Boolean(dateLabel || next.venue || next.price !== null);
   const seatsLabel =
     next.capacity !== null && next.spotsLeft !== null ? `${next.spotsLeft} of ${next.capacity} seats left` : null;
@@ -416,8 +458,8 @@ export function EditionsPage(): React.ReactElement {
                 </div>
               ) : null}
               <div className="ed-where-actions">
-                {directionsUrl ? (
-                  <a className="cta cta-purple" href={directionsUrl} target="_blank" rel="noopener noreferrer">
+                {directionsHref ? (
+                  <a className="cta cta-purple" href={directionsHref} target="_blank" rel="noopener noreferrer">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z" />
                       <circle cx="12" cy="10" r="2.5" />
@@ -438,9 +480,20 @@ export function EditionsPage(): React.ReactElement {
                 ) : null}
               </div>
             </div>
-            {mapUrl ? (
+            {mapImage ? (
               <div className="ed-map" data-rv="mask" style={revealDelay(120)}>
-                <img src={mapUrl} alt={`Map to ${next.venue || 'the venue'}`} />
+                <img src={mapImage} alt={`Map to ${next.venue || 'the venue'}`} />
+              </div>
+            ) : mapFrame ? (
+              <div className="ed-map" data-rv="mask" style={revealDelay(120)}>
+                <iframe
+                  className="ed-map-frame"
+                  src={mapFrame}
+                  title={`Map of ${address || next.venue || 'the venue'}`}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  allowFullScreen
+                />
               </div>
             ) : null}
           </div>
